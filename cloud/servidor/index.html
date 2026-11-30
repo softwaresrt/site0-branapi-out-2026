@@ -48,6 +48,8 @@
   const usedPct = Math.min(100, Math.max(0, ((total - left) / total) * 100));
   const renewUrl = '/cloud/suporte/';
   const trafficLabel = server.traffic_gb > 0 ? nf(server.traffic_gb, 0) + ' GB/mês' : 'Ilimitado';
+  const cleanDomain = (server.domain_name || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  const cnameTarget = cleanDomain ? cleanDomain.replace(/^www\./i, '') : '@';
 
   let banner = '';
   if (sit.key === 'expired') banner = '<div class="alert alert-bad">Este plano venceu em ' + fmtDate(server.expires_at) + '. Solicite a renovação para voltar a usar o servidor. <a class="link" href="' + esc(renewUrl) + '">Abrir chamado de renovação</a></div>';
@@ -82,7 +84,7 @@
     '<div class="row"><span>' + (left < 0 ? 'Venceu há ' + Math.abs(left) + ' dias' : left === 0 ? 'Vence hoje' : 'Restam ' + left + ' dias') + '</span><span></span></div></div>' +
     '</div></div>' +
     '<div class="panel"><header><h2>' + Cloud.icon('globe') + ' Apontamento de Domínio e DNS</h2></header><div class="body">' +
-      (server.domain_name ? '<div style="margin-bottom:14px"><b>Domínio configurado:</b> <span class="mono" style="font-size:15px;color:var(--ink);margin-left:8px;font-weight:700">' + esc(server.domain_name) + '</span></div>' : '<p class="muted" style="margin-bottom:12px">Você pode apontar o seu domínio para este servidor adicionando os registros DNS abaixo no seu provedor (Registro.br, Cloudflare, GoDaddy, etc.).</p>') +
+      (cleanDomain ? '<div style="margin-bottom:14px"><b>Domínio configurado:</b> <span class="mono" style="font-size:15px;color:var(--ink);margin-left:8px;font-weight:700">' + esc(cleanDomain) + '</span></div>' : '<p class="muted" style="margin-bottom:12px">Você pode apontar o seu domínio para este servidor adicionando os registros DNS abaixo no seu provedor (Registro.br, Cloudflare, GoDaddy, etc.).</p>') +
       '<div class="dns-box">' +
         '<div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Registros DNS recomendados</div>' +
         '<div class="dns-grid">' +
@@ -94,7 +96,7 @@
           '</div>' +
           '<div class="dns-record">' +
             '<small>Tipo CNAME (Subdomínio www)</small>' +
-            '<div class="dns-val"><span class="mono">' + (server.domain_name ? esc(server.domain_name) : '@') + '</span>' +
+            '<div class="dns-val"><span class="mono">' + esc(cnameTarget) + '</span>' +
               '<button class="btn btn-sm" id="cpCnameDns" type="button">' + Cloud.icon('copy') + 'Copiar</button>' +
             '</div>' +
           '</div>' +
@@ -142,7 +144,7 @@
 
   const cp = $('#cp'); if (cp) cp.addEventListener('click', () => copy(server.public_address));
   const cpIpDns = $('#cpIpDns'); if (cpIpDns) cpIpDns.addEventListener('click', () => copy(server.public_address));
-  const cpCnameDns = $('#cpCnameDns'); if (cpCnameDns) cpCnameDns.addEventListener('click', () => copy(server.domain_name || '@'));
+  const cpCnameDns = $('#cpCnameDns'); if (cpCnameDns) cpCnameDns.addEventListener('click', () => copy(cnameTarget));
 
   /* ----- gráficos ----- */
   function chart(series, lines, opt) {
