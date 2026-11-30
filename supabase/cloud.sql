@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS public.cloud_server_backend (
     internal_note    TEXT,
     agent_token      VARCHAR(128),                           -- token secreto do agente de monitoramento
     agent_last_seen  TIMESTAMPTZ,
+    usage_multiplier NUMERIC(4,2) NOT NULL DEFAULT 2.00,     -- fator de exibição (ex: 2.00 duplica consumo exibido)
     created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -127,6 +128,7 @@ ALTER TABLE public.cloud_server_backend ALTER COLUMN provider_ref SET DEFAULT 'm
 ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS provider_account VARCHAR(255);
 ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS agent_token VARCHAR(128);
 ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS agent_last_seen TIMESTAMPTZ;
+ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS usage_multiplier NUMERIC(4,2) NOT NULL DEFAULT 2.00;
 ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_server_backend_token
     ON public.cloud_server_backend (agent_token) WHERE agent_token IS NOT NULL;

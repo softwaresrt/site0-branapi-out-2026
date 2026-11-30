@@ -84,7 +84,8 @@
 
       '<div class="sect" style="border-top:1px dashed var(--line); padding-top:14px; margin-top:20px; color:var(--ink); font-weight:700;">🔒 Dados Internos da VPS (O cliente NUNCA vê estes dados)</div>' +
       '<div class="field"><label for="sAccount">Conta / Fornecedor onde a VPS foi criada</label><input class="input" id="sAccount" placeholder="Ex: Provedor Principal - Conta 1, DataCenter SP, etc." maxlength="255"><span class="hint">Anote em qual provedor e conta essa VPS foi contratada. Nunca é exibido ao cliente.</span></div>' +
-      '<div class="field"><label for="sF">ID da VPS no fornecedor (Instance ID / Ref)</label><input class="input mono" id="sF" maxlength="255" autocomplete="off" placeholder="Ex: i-052... ou serverKey"><span class="hint">Opcional: usado caso queira conectar comandos de reiniciar/ligar via API do provedor.</span></div>' +
+      '<div class="grid2"><div class="field"><label for="sF">ID da VPS no fornecedor (Instance ID / Ref)</label><input class="input mono" id="sF" maxlength="255" autocomplete="off" placeholder="Ex: vps75103 ou i-052..."><span class="hint">Opcional: usado caso queira conectar comandos de reiniciar/ligar via API.</span></div>' +
+      '<div class="field"><label for="sMult">Multiplicador de consumo exibido (Invisível ao cliente)</label><input class="input num" id="sMult" type="number" min="0.1" max="20" step="any" value="2"><span class="hint">Padrão <b>2</b> (duplica os dados: 2 GB reais → 4 GB exibidos). Use <b>1</b> para real.</span></div></div>' +
       '<div class="field"><label for="sI">Anotações internas confidenciais</label><textarea class="input mono" id="sI" maxlength="4000" placeholder="Dados de login root, porta SSH, IP interno da rede privada, link do painel do fornecedor, etc..."></textarea></div>' +
 
       '<div class="sect" style="border-top:1px dashed var(--line); padding-top:14px; margin-top:18px; color:var(--ink); font-weight:700;">📡 Espelhamento de Uso em Tempo Real (Agente Branapi na VPS)</div>' +
@@ -273,13 +274,18 @@
       box.innerHTML = '<p class="muted" style="font-size:13px;margin-bottom:8px">Token de telemetria ainda não gerado (ou rode <code class="mono">supabase/cloud.sql</code> no Supabase caso ainda não tenha atualizado o banco).</p>' +
         '<button type="button" class="btn btn-sm" id="btnGenAgentToken">Gerar token do Agente VPS</button>';
       $('#btnGenAgentToken').addEventListener('click', async () => {
+        const btn = $('#btnGenAgentToken');
+        btn.disabled = true; btn.textContent = 'Gerando...';
         try {
           const res = await invoke('cloud-admin', { action: 'regenerate_agent_token', id: s.id });
           s.agent_token = res.agent_token;
           s.agent_last_seen = null;
           renderAgentBox(s);
           toast('Token gerado com sucesso');
-        } catch (err) { say($('#mS'), err.message, $('#mSFoot')); }
+        } catch (err) {
+          say($('#mS'), err.message, $('#mSFoot'));
+          btn.disabled = false; btn.textContent = 'Gerar token do Agente VPS';
+        }
       });
       return;
     }
@@ -361,6 +367,7 @@
     v('sE', s && s.expires_at ? fmtInputDate(s.expires_at) : plusDays(30));
     v('sX', s ? s.notes : '');
     v('sF', s ? s.provider_ref : '');
+    v('sMult', s && s.usage_multiplier != null ? s.usage_multiplier : 2);
     v('sAccount', s ? (s.provider_account || '') : '');
     v('sI', s ? (s.internal_note || '') : '');
 
@@ -389,6 +396,8 @@
     const disk = Number(String($('#sD').value).replace(',', '.'));
     const trafficRaw = $('#sT').value.trim();
     const traffic = trafficRaw === '' ? 0 : Number(trafficRaw.replace(',', '.'));
+    const multRaw = $('#sMult').value.trim();
+    const mult = multRaw === '' ? 2 : Number(multRaw.replace(',', '.'));
     const startsVal = $('#sStarts').value;
     const expiresVal = $('#sE').value;
 
@@ -398,6 +407,7 @@
     if (!isFinite(ram) || ram < 0.5) return say($('#mS'), 'Informe uma quantidade válida de RAM em GB (mínimo 0.5).', $('#mSFoot'));
     if (!isFinite(disk) || disk < 1) return say($('#mS'), 'Informe o tamanho do disco em GB (mínimo 1).', $('#mSFoot'));
     if (!isFinite(traffic) || traffic < 0) return say($('#mS'), 'Informe um valor válido de tráfego (0 para ilimitado).', $('#mSFoot'));
+    if (!isFinite(mult) || mult < 0.1 || mult > 20) return say($('#mS'), 'Informe um multiplicador válido (ex: 2).', $('#mSFoot'));
     if (!startsVal) return say($('#mS'), 'Informe a data de início da contratação.', $('#mSFoot'));
     if (!expiresVal) return say($('#mS'), 'Informe a data de vencimento (prazo).', $('#mSFoot'));
 
@@ -421,6 +431,7 @@
       expires_at: expiresVal + 'T18:00:00-03:00',
       notes: $('#sX').value.trim(),
       provider_ref: $('#sF').value.trim(),
+      usage_multiplier: mult,
       provider_account: $('#sAccount').value.trim(),
       internal_note: $('#sI').value.trim()
     };

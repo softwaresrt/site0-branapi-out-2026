@@ -10,7 +10,7 @@ const numOrNull = (v: unknown) => {
   return v !== null && v !== undefined && String(v).trim() !== "" && isFinite(n) ? n : null;
 };
 
-function downsample(rows: any[], maxPoints = 72): Sample[] {
+function downsample(rows: any[], planRamMb: number, mult: number, maxPoints = 72): Sample[] {
   if (!rows.length) return [];
   const step = Math.max(1, Math.floor(rows.length / maxPoints));
   const picked: any[] = [];
@@ -18,17 +18,71 @@ function downsample(rows: any[], maxPoints = 72): Sample[] {
   const last = rows[rows.length - 1];
   if (picked[picked.length - 1] !== last) picked.push(last);
   return picked.map((r) => {
-    const ramTotal = Number(r.ram_total_mb ?? 0);
-    const ramUsed = Number(r.ram_used_mb ?? 0);
-    const ramPct = ramTotal > 0 ? Math.min(100, Math.max(0, Math.round((ramUsed / ramTotal) * 100))) : 0;
+    const rawRamTotal = Number(r.ram_total_mb ?? 0);
+    const rawRamUsed = Number(r.ram_used_mb ?? 0);
+    const targetTotal = planRamMb > 0 ? planRamMb : (rawRamTotal > 0 ? rawRamTotal * mult : 0);
+    const scaledUsed = targetTotal > 0 ? Math.min(targetTotal, rawRamUsed * mult) : rawRamUsed * mult;
+    const ramPct = targetTotal > 0 ? Math.min(100, Math.max(0, Math.round((scaledUsed / targetTotal) * 100))) : 0;
     return {
       t: new Date(r.collected_at).getTime(),
-      cpu: Math.min(100, Math.max(0, Number(r.cpu_pct ?? 0))),
+      cpu: Math.min(100, Math.max(0, Math.round(Number(r.cpu_pct ?? 0) * mult))),
       ram: ramPct,
-      net_in: Math.max(0, Number(r.net_in_mbps ?? 0)),
-      net_out: Math.max(0, Number(r.net_out_mbps ?? 0)),
+      net_in: Math.max(0, Number((Number(r.net_in_mbps ?? 0) * mult).toFixed(3))),
+      net_out: Math.max(0, Number((Number(r.net_out_mbps ?? 0) * mult).toFixed(3))),
     };
   });
+}
+
+function applyMultiplier(m: Metrics, server: any, mult: number): Metrics {
+  const f = isFinite(mult) && mult > 0 ? mult : 2;
+  const planRamMb = server.ram_gb ? Math.round(Number(server.ram_gb) * 1024) : null;
+  const planDiskGb = server.disk_gb ? Number(server.disk_gb) : null;
+
+  const ramTotal = planRamMb || (m.ram_total_mb != null ? Math.round(m.ram_total_mb * f) : null);
+  const ramUsed = m.ram_used_mb == null
+    ? null
+    : ramTotal != null
+    ? Math.min(ramTotal, Math.round(m.ram_used_mb * f))
+    : Math.round(m.ram_used_mb * f);
+
+  const swapTotal = m.swap_total_mb != null ? Math.round(m.swap_total_mb * f) : null;
+  const swapUsed = m.swap_used_mb == null
+    ? null
+    : swapTotal != null
+    ? Math.min(swapTotal, Math.round(m.swap_used_mb * f))
+    : Math.round(m.swap_used_mb * f);
+
+  const diskTotal = planDiskGb || (m.disk_total_gb != null ? Number((m.disk_total_gb * f).toFixed(2)) : null);
+  const diskUsed = m.disk_used_gb == null
+    ? null
+    : diskTotal != null
+    ? Math.min(diskTotal, Number((m.disk_used_gb * f).toFixed(2)))
+    : Number((m.disk_used_gb * f).toFixed(2));
+
+  return {
+    ...m,
+    cpu_pct: m.cpu_pct == null ? null : Math.min(100, Number((m.cpu_pct * f).toFixed(1))),
+    cpu_cores: server.vcpu ? Number(server.vcpu) : m.cpu_cores,
+    load_1m: m.load_1m == null ? null : Number((m.load_1m * f).toFixed(2)),
+    load_5m: m.load_5m == null ? null : Number((m.load_5m * f).toFixed(2)),
+    load_15m: m.load_15m == null ? null : Number((m.load_15m * f).toFixed(2)),
+    ram_used_mb: ramUsed,
+    ram_total_mb: ramTotal,
+    swap_used_mb: swapUsed,
+    swap_total_mb: swapTotal,
+    disk_used_gb: diskUsed,
+    disk_total_gb: diskTotal,
+    traffic_used_gb: m.traffic_used_gb == null ? null : Number((m.traffic_used_gb * f).toFixed(2)),
+    net_in_mbps: m.net_in_mbps == null ? null : Number((m.net_in_mbps * f).toFixed(3)),
+    net_out_mbps: m.net_out_mbps == null ? null : Number((m.net_out_mbps * f).toFixed(3)),
+    top_processes: Array.isArray(m.top_processes)
+      ? m.top_processes.map((p) => ({
+          name: p.name,
+          cpu_pct: Math.min(100, Number((Number(p.cpu_pct ?? 0) * f).toFixed(1))),
+          mem_mb: Number((Number(p.mem_mb ?? 0) * f).toFixed(1)),
+        }))
+      : [],
+  };
 }
 
 Deno.serve(async (req) => {
@@ -52,12 +106,25 @@ Deno.serve(async (req) => {
   if (!server || server.user_id !== user.id) return fail(req, 404, "Servidor não encontrado.");
 
   const admin = serviceClient();
-  const { data: backend } = await admin
+  let backend: any = null;
+  const bkRes = await admin
     .from("cloud_server_backend")
-    .select("provider_ref")
+    .select("provider_ref,usage_multiplier")
     .eq("server_id", serverId)
     .maybeSingle();
+  if (!bkRes.error) {
+    backend = bkRes.data;
+  } else {
+    const bkLegacy = await admin
+      .from("cloud_server_backend")
+      .select("provider_ref")
+      .eq("server_id", serverId)
+      .maybeSingle();
+    backend = bkLegacy.data;
+  }
 
+  const multRaw = Number(backend?.usage_multiplier ?? 2);
+  const mult = isFinite(multRaw) && multRaw > 0 ? multRaw : 2;
   const expired = new Date(server.expires_at).getTime() < Date.now() || server.status === "expired";
   const powerCapable = !!backend?.provider_ref && backend.provider_ref !== "manual" && providerHasRealApi();
 
@@ -86,7 +153,8 @@ Deno.serve(async (req) => {
         ? await getProviderPower(backend!.provider_ref)
         : "unknown";
 
-      const metrics: Metrics = {
+      const planRamMb = server.ram_gb ? Math.round(Number(server.ram_gb) * 1024) : 0;
+      const rawMetrics: Metrics = {
         power,
         power_capable: powerCapable,
         source: "agent",
@@ -110,9 +178,9 @@ Deno.serve(async (req) => {
         net_out_mbps: latest.net_out_mbps != null ? Number(latest.net_out_mbps) : null,
         processes: latest.processes != null ? Number(latest.processes) : null,
         top_processes: Array.isArray(latest.top_processes) ? latest.top_processes : [],
-        series: downsample(rows),
+        series: downsample(rows, planRamMb, mult),
       };
-      return json(req, { ok: true, available: true, metrics });
+      return json(req, { ok: true, available: true, metrics: applyMultiplier(rawMetrics, server, mult) });
     }
 
     // 2. Fallback: API do provedor (ou modo demo se CLOUD_DEMO_METRICS=true)
@@ -124,7 +192,18 @@ Deno.serve(async (req) => {
     }
     try {
       const m = await getMetrics(backend.provider_ref);
-      return json(req, { ok: true, available: true, metrics: { ...m, power_capable: powerCapable } });
+      const scaledSeries = (m.series || []).map((p) => ({
+        t: p.t,
+        cpu: Math.min(100, Math.round(p.cpu * mult)),
+        ram: Math.min(100, Math.round(p.ram * mult)),
+        net_in: Number((p.net_in * mult).toFixed(3)),
+        net_out: Number((p.net_out * mult).toFixed(3)),
+      }));
+      return json(req, {
+        ok: true,
+        available: true,
+        metrics: applyMultiplier({ ...m, series: scaledSeries, power_capable: powerCapable }, server, mult),
+      });
     } catch (e) {
       console.error("provider metrics", e instanceof ProviderError ? e.message : e);
       return json(req, { ok: true, available: false, reason: "unreachable", power_capable: powerCapable });
@@ -183,7 +262,6 @@ Deno.serve(async (req) => {
       notes ? `Observações do cliente: ${notes}` : null,
     ].filter(Boolean).join("\n");
 
-    // Se já houver chamado ativo, anexa nele para não esbarrar no limite de 1 chamado ativo; senão abre um novo.
     const { data: activeTicket } = await admin
       .from("cloud_tickets")
       .select("id")
@@ -223,7 +301,6 @@ Deno.serve(async (req) => {
     });
     if (mErr) return fail(req, 500, "Não foi possível registrar a mensagem de upgrade.");
 
-    // Registra na tabela dedicada (se já tiver sido criada via SQL) e no histórico do servidor
     const { error: upErr } = await admin.from("cloud_upgrade_requests").insert({
       server_id: serverId,
       user_id: user.id,

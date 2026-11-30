@@ -101,11 +101,13 @@ async function saveServerRow(db: any, serverId: string | null, userId: string, f
 async function saveBackendRow(
   db: any,
   serverId: string,
-  opts: { provider_ref: string; provider_account: string; internal_note: string; ensureToken?: boolean },
+  opts: { provider_ref: string; provider_account: string; internal_note: string; usage_multiplier?: unknown; ensureToken?: boolean },
 ) {
   const ref = str(opts.provider_ref, 255);
   const acc = str(opts.provider_account, 255);
   const note = str(opts.internal_note, 4000);
+  const multRaw = parseDecimal(opts.usage_multiplier);
+  const mult = isFinite(multRaw) ? Math.min(20, Math.max(0.1, Math.round(multRaw * 100) / 100)) : 2;
 
   let existingToken: string | null = null;
   const ex = await db
@@ -118,7 +120,7 @@ async function saveBackendRow(
   }
 
   const token = existingToken || (opts.ensureToken ? genToken() : null);
-  const hasAny = !!(ref || acc || note || token);
+  const hasAny = !!(ref || acc || note || token || mult !== 2);
   if (!hasAny) {
     const del = await db.from("cloud_server_backend").delete().eq("server_id", serverId);
     if (del.error) console.error("delete backend error:", del.error);
@@ -130,12 +132,19 @@ async function saveBackendRow(
     provider_ref: ref || "manual",
     provider_account: acc || null,
     internal_note: note || null,
+    usage_multiplier: mult,
   };
   if (token) fullPayload.agent_token = token;
 
   let res = await db.from("cloud_server_backend").upsert(fullPayload);
   if (res.error && isMissingColErr(res.error)) {
-    // Fallback para esquema antigo de cloud_server_backend (sem provider_account / agent_token)
+    // Fallback caso alguma coluna nova ainda não exista no banco
+    const noMultPayload = { ...fullPayload };
+    delete noMultPayload.usage_multiplier;
+    const midRes = await db.from("cloud_server_backend").upsert(noMultPayload);
+    if (!midRes.error) {
+      return { token, warning: "Rode supabase/cloud.sql no SQL Editor para salvar multiplicador personalizado." };
+    }
     const legacyRes = await db.from("cloud_server_backend").upsert({
       server_id: serverId,
       provider_ref: ref || "manual",
@@ -181,14 +190,21 @@ Deno.serve(async (req) => {
         let backends: any[] = [];
         const bRes = await db
           .from("cloud_server_backend")
-          .select("server_id,provider_ref,provider_account,internal_note,agent_token,agent_last_seen");
+          .select("server_id,provider_ref,provider_account,internal_note,agent_token,agent_last_seen,usage_multiplier");
         if (!bRes.error) {
           backends = bRes.data ?? [];
         } else if (isMissingColErr(bRes.error)) {
-          const legacyB = await db
+          const midB = await db
             .from("cloud_server_backend")
-            .select("server_id,provider_ref,internal_note");
-          backends = legacyB.data ?? [];
+            .select("server_id,provider_ref,provider_account,internal_note,agent_token,agent_last_seen");
+          if (!midB.error) {
+            backends = midB.data ?? [];
+          } else {
+            const legacyB = await db
+              .from("cloud_server_backend")
+              .select("server_id,provider_ref,internal_note");
+            backends = legacyB.data ?? [];
+          }
         }
 
         const map = new Map(backends.map((x) => [x.server_id, x]));
@@ -205,6 +221,7 @@ Deno.serve(async (req) => {
               internal_note: parsed.internal_note,
               agent_token: bk?.agent_token ?? "",
               agent_last_seen: bk?.agent_last_seen ?? null,
+              usage_multiplier: bk?.usage_multiplier != null ? Number(bk.usage_multiplier) : 2,
             };
           }),
         });
@@ -251,6 +268,7 @@ Deno.serve(async (req) => {
           provider_ref: b.provider_ref,
           provider_account: b.provider_account,
           internal_note: b.internal_note,
+          usage_multiplier: b.usage_multiplier,
           ensureToken: true,
         });
         await log(saved.data.id, b.user_id, "server_assigned", `${saved.data.name} até ${saved.data.expires_at}`);
@@ -274,6 +292,7 @@ Deno.serve(async (req) => {
           provider_ref: b.provider_ref ?? "",
           provider_account: b.provider_account ?? "",
           internal_note: b.internal_note ?? "",
+          usage_multiplier: b.usage_multiplier,
           ensureToken: true,
         });
         await log(b.id, null, "server_updated");
