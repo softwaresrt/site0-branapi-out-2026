@@ -7,14 +7,14 @@
 <meta name="theme-color" content="#ffffff">
 <title>Administração | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=2">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=3">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=2"></script>
+<script src="/cloud/js/cloud.js?v=3"></script>
 <script>
 (async function () {
-  const { esc, $, $$, invoke, rest, nf, fmtDate, fmtDateTime, daysLeft, situation, badge, copy, toast } = Cloud;
+  const { esc, $, $$, invoke, rest, nf, fmtDate, fmtDateTime, daysLeft, situation, badge, copy, toast, supabaseUrl } = Cloud;
   const shell = await Cloud.mountShell({ active: 'admin' });
   const main = shell.main;
   if (!shell.admin) {
@@ -27,8 +27,15 @@
   window.addEventListener('focus', () => { document.title = origAdminTitle; });
   const byId = (id) => D.customers.find((c) => c.id === id);
   const label = (c) => c ? (c.full_name ? c.full_name + ' · ' : '') + c.email : '—';
-  const plusDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const fmtInputDate = (iso) => {
+    if (!iso) return '';
+    try { return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }); }
+    catch (_) { return String(iso).slice(0, 10); }
+  };
+  const plusDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return fmtInputDate(d.toISOString()); };
   const genPw = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const r = crypto.getRandomValues(new Uint32Array(14)); return Array.from(r, (n) => a[n % a.length]).join(''); };
+  const agentOnline = (s) => s && s.agent_last_seen && (Date.now() - new Date(s.agent_last_seen).getTime()) < 3 * 60_000;
+  const agentInstallCmd = (token) => token ? ('curl -fsSL "' + supabaseUrl + '/functions/v1/cloud-telemetry?install=1&token=' + encodeURIComponent(token) + '" | sudo bash') : '';
 
   const STATUS_MAP = {
     open: { label: 'Aberto', cls: 'b-warn' },
@@ -38,7 +45,7 @@
   };
 
   main.innerHTML =
-    '<div class="page-head"><div><h1>Administração</h1><p>Crie acessos de clientes, configure planos/DNS e atenda chamados em tempo real.</p></div>' +
+    '<div class="page-head"><div><h1>Administração</h1><p>Crie acessos de clientes, configure planos/DNS, conecte a VPS e atenda chamados em tempo real.</p></div>' +
     '<div class="actions"><button class="btn" id="newC">Novo cliente</button><button class="btn btn-primary" id="newS">Atribuir servidor</button></div></div>' +
     '<div id="stats"></div>' +
     '<div class="tabs" role="tablist">' +
@@ -48,14 +55,14 @@
     '</div>' +
     '<div class="toolbar"><input class="input" id="q" type="search" placeholder="Buscar por cliente, e-mail, servidor ou assunto" aria-label="Buscar"></div><div id="list"><div class="skeleton" style="height:220px"></div></div>' +
 
-    '<dialog id="dC"><form method="dialog" id="fC"><header><h2>Novo cliente</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><div id="mC"></div>' +
+    '<dialog id="dC"><form method="dialog" id="fC" novalidate><header><h2>Novo cliente</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><div id="mC"></div>' +
       '<div class="field"><label for="cn">Nome</label><input class="input" id="cn" maxlength="160"></div>' +
       '<div class="field"><label for="ce">E-mail (login)</label><input class="input" id="ce" type="email" required></div>' +
       '<div class="field"><label for="cp">Senha inicial</label><div class="pw"><input class="input mono" id="cp" required minlength="10"><button type="button" id="gp">Gerar</button></div><span class="hint">Mínimo de 10 caracteres. O cliente pode trocar depois em Minha conta.</span></div>' +
       '<div class="grid2"><div class="field"><label for="ct">WhatsApp</label><input class="input" id="ct" maxlength="40"></div><div class="field"><label for="cc">Empresa</label><input class="input" id="cc" maxlength="160"></div></div>' +
     '</div><footer><button class="btn" type="button" data-close>Cancelar</button><button class="btn btn-primary" id="sC" type="submit">Criar acesso</button></footer></form></dialog>' +
 
-    '<dialog id="dS"><form method="dialog" id="fS"><header><h2 id="tS">Atribuir servidor</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><div id="mS"></div>' +
+    '<dialog id="dS"><form method="dialog" id="fS" novalidate><header><h2 id="tS">Atribuir servidor</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><div id="mS"></div>' +
       '<div class="field"><label for="sU">Cliente (Assinante)</label><select class="input" id="sU" required></select></div>' +
       '<div class="field"><label for="sPlanPreset">Plano Oficial (conforme página /hospedagem)</label>' +
         '<select class="input" id="sPlanPreset">' +
@@ -66,29 +73,35 @@
         '</select>' +
         '<span class="hint">Ao selecionar, preenche automaticamente os recursos técnicos abaixo. Você pode ajustar qualquer número.</span></div>' +
       '<div class="grid2"><div class="field"><label for="sN">Nome do servidor</label><input class="input" id="sN" maxlength="120" required placeholder="ex: Loja Produção, Sistema Empresa"></div><div class="field"><label for="sP">Nome exibido do plano</label><input class="input" id="sP" maxlength="80" value="Cloud Business"></div></div>' +
-      '<div class="grid3"><div class="field"><label for="sV">vCPU (Processador)</label><input class="input" id="sV" type="number" min="1" value="2"></div><div class="field"><label for="sR">RAM (GB)</label><input class="input" id="sR" type="number" min="0.5" step="0.5" value="4"></div><div class="field"><label for="sD">Disco (GB)</label><input class="input" id="sD" type="number" min="1" value="100"></div></div>' +
-      '<div class="grid3"><div class="field"><label for="sT">Tráfego (GB/mês)</label><input class="input" id="sT" type="number" min="0" value="2000"></div><div class="field"><label for="sG">Região</label><input class="input" id="sG" maxlength="80" value="Brasil"></div><div class="field"><label for="sO">Sistema Operacional</label><input class="input" id="sO" maxlength="80" value="Ubuntu 24.04 LTS"></div></div>' +
-      '<div class="grid2"><div class="field"><label for="sA">Endereço de acesso (IP ou host)</label><input class="input mono" id="sA" maxlength="255" placeholder="ex: 185.190.22.40 ou srv.branapi.com"><span class="hint">O cliente verá este endereço para se conectar.</span></div><div class="field"><label for="sDomain">Domínio do cliente (Apontamento DNS)</label><input class="input mono" id="sDomain" maxlength="255" placeholder="ex: meusite.com.br"><span class="hint">Domínio que o cliente usará no servidor.</span></div></div>' +
+      '<div class="grid3"><div class="field"><label for="sV">vCPU (Processador)</label><input class="input" id="sV" type="number" min="1" step="1" value="2"></div><div class="field"><label for="sR">RAM (GB)</label><input class="input" id="sR" type="number" min="0.5" step="any" value="4"></div><div class="field"><label for="sD">Disco (GB)</label><input class="input" id="sD" type="number" min="1" step="1" value="100"></div></div>' +
+      '<div class="grid3"><div class="field"><label for="sT">Tráfego (GB/mês)</label><input class="input" id="sT" type="number" min="0" step="1" value="2000"><span class="hint">0 = Ilimitado</span></div><div class="field"><label for="sG">Região</label><input class="input" id="sG" maxlength="80" value="Brasil"></div><div class="field"><label for="sO">Sistema Operacional</label><input class="input" id="sO" maxlength="80" value="Ubuntu 24.04 LTS"></div></div>' +
+      '<div class="grid2"><div class="field"><label for="sA">Endereço de acesso (IP ou host)</label><input class="input mono" id="sA" maxlength="255" placeholder="ex: 185.190.22.40 ou srv.branapi.com"><span class="hint">O cliente verá este endereço para conectar/apontar DNS.</span></div><div class="field"><label for="sDomain">Domínio do cliente (Apontamento DNS)</label><input class="input mono" id="sDomain" maxlength="255" placeholder="ex: meusite.com.br"><span class="hint">Domínio que o cliente usará no servidor.</span></div></div>' +
       '<div class="field"><label for="sDns">Instruções / Registros adicionais de DNS (opcional)</label><textarea class="input mono" id="sDns" maxlength="2000" placeholder="Ex: Nameservers ns1.branapi.com / ns2.branapi.com ou orientações específicas para o cliente..."></textarea></div>' +
       '<div class="field"><label for="sS">Situação</label><select class="input" id="sS"><option value="active">Ativo</option><option value="provisioning">Em preparação</option><option value="suspended">Suspenso</option><option value="expired">Vencido</option></select></div>' +
       '<div class="grid2"><div class="field"><label for="sStarts">Data de início (contratação)</label><input class="input" id="sStarts" type="date" required></div><div class="field"><label for="sE">Data de vencimento (prazo)</label><input class="input" id="sE" type="date" required></div></div>' +
       '<div style="margin:-8px 0 16px; font-size:12px;" class="muted">Prazo rápido a partir do início: <button type="button" class="link" data-q="30">+30 dias (Mensal)</button> · <button type="button" class="link" data-q="90">+90 dias (Trimestral)</button> · <button type="button" class="link" data-q="365">+1 ano (Anual)</button> · <button type="button" class="link" data-q="730">+2 anos</button></div>' +
-      '<div class="field"><label for="sX">Observação visível para o cliente</label><textarea class="input" id="sX" maxlength="1000" placeholder="Instruções de acesso ou notas adicionais visíveis na área do cliente..."></textarea></div>' +
+      '<div class="field"><label for="sX">Observação visível para o cliente</label><textarea class="input" id="sX" maxlength="2000" placeholder="Instruções de acesso ou notas adicionais visíveis na área do cliente..."></textarea></div>' +
+
       '<div class="sect" style="border-top:1px dashed var(--line); padding-top:14px; margin-top:20px; color:var(--ink); font-weight:700;">🔒 Dados Internos da VPS (O cliente NUNCA vê estes dados)</div>' +
-      '<div class="field"><label for="sAccount">Conta / Fornecedor onde a VPS foi criada</label><input class="input" id="sAccount" placeholder="Ex: Hetzner - Conta 1, Contabo Principal, DigitalOcean Equipe, AWS, etc." maxlength="255"><span class="hint">Anote em qual provedor e em qual conta sua essa VPS foi contratada.</span></div>' +
-      '<div class="field"><label for="sF">ID da VPS no fornecedor (Instance ID / Ref)</label><input class="input mono" id="sF" maxlength="255" autocomplete="off" placeholder="Ex: 51928471 ou i-0123456789"><span class="hint">Usado pelo sistema interno para buscar métricas de CPU/RAM/Disco e enviar comandos de reiniciar/ligar.</span></div>' +
-      '<div class="field"><label for="sI">Anotações internas confidenciais</label><textarea class="input mono" id="sI" maxlength="1000" placeholder="Dados de login root, porta SSH, IP interno da rede privada, link do painel do fornecedor, etc..."></textarea></div>' +
+      '<div class="field"><label for="sAccount">Conta / Fornecedor onde a VPS foi criada</label><input class="input" id="sAccount" placeholder="Ex: Provedor Principal - Conta 1, DataCenter SP, etc." maxlength="255"><span class="hint">Anote em qual provedor e conta essa VPS foi contratada. Nunca é exibido ao cliente.</span></div>' +
+      '<div class="field"><label for="sF">ID da VPS no fornecedor (Instance ID / Ref)</label><input class="input mono" id="sF" maxlength="255" autocomplete="off" placeholder="Ex: i-052... ou serverKey"><span class="hint">Opcional: usado caso queira conectar comandos de reiniciar/ligar via API do provedor.</span></div>' +
+      '<div class="field"><label for="sI">Anotações internas confidenciais</label><textarea class="input mono" id="sI" maxlength="4000" placeholder="Dados de login root, porta SSH, IP interno da rede privada, link do painel do fornecedor, etc..."></textarea></div>' +
+
+      '<div class="sect" style="border-top:1px dashed var(--line); padding-top:14px; margin-top:18px; color:var(--ink); font-weight:700;">📡 Espelhamento de Uso em Tempo Real (Agente Branapi na VPS)</div>' +
+      '<div id="agentBox" class="agent-box"></div>' +
+      '<div id="mSFoot" style="margin-top:12px"></div>' +
     '</div><footer><button class="btn" type="button" data-close>Cancelar</button><button class="btn btn-primary" id="sSave" type="submit">Salvar</button></footer></form></dialog>' +
 
-    '<dialog id="dP"><form method="dialog" id="fP"><header><h2>Redefinir senha</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><div id="mP"></div><p class="muted" id="wP" style="margin-bottom:14px"></p>' +
+    '<dialog id="dP"><form method="dialog" id="fP" novalidate><header><h2>Redefinir senha</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><div id="mP"></div><p class="muted" id="wP" style="margin-bottom:14px"></p>' +
       '<div class="field"><label for="pP">Nova senha</label><div class="pw"><input class="input mono" id="pP" minlength="10" required><button type="button" id="gP">Gerar</button></div></div></div>' +
     '<footer><button class="btn" type="button" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Trocar senha</button></footer></form></dialog>' +
 
-    '<dialog id="dK"><div><header><h2>Acesso criado</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><p style="margin-bottom:12px">Envie estes dados ao cliente. A senha não aparece de novo.</p><div class="secret mono" id="kT"></div><button class="btn btn-sm" id="kC">' + Cloud.icon('copy') + 'Copiar dados</button></div><footer><button class="btn btn-primary" data-close>Fechar</button></footer></div></dialog>' +
+    '<dialog id="dK"><div><header><h2>Acesso criado</h2><button class="x" type="button" data-close aria-label="Fechar">×</button></header><div class="dbody"><p id="kSub" style="margin-bottom:12px">Envie estes dados ao cliente. A senha não aparece de novo.</p><div class="secret mono" id="kT"></div><button class="btn btn-sm" id="kC">' + Cloud.icon('copy') + 'Copiar dados</button></div><footer><button class="btn btn-primary" data-close>Fechar</button></footer></div></dialog>' +
 
     '<dialog id="dT" style="max-width:700px"><div><header style="flex-wrap:wrap;gap:10px">' +
       '<div style="flex:1;min-width:240px"><h2 id="tTSubject" style="font-size:16px;margin:0;line-height:1.3">Atendimento do Chamado</h2><div class="muted" id="tTMeta" style="font-size:12px;margin-top:2px"></div></div>' +
-      '<div style="display:flex;align-items:center;gap:8px">' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-sm" id="btnOpenTicketServer" hidden>Editar servidor / Upgrade</button>' +
         '<label for="tTStatus" style="font-size:12px;font-weight:700;color:var(--ink)">Situação:</label>' +
         '<select id="tTStatus" class="input" style="height:32px;padding:2px 8px;font-size:12px;width:auto">' +
           '<option value="open">Aberto</option>' +
@@ -108,7 +121,13 @@
 
   const dC = $('#dC'), dS = $('#dS'), dP = $('#dP'), dK = $('#dK'), dT = $('#dT');
   document.addEventListener('click', (e) => { const c = e.target.closest('[data-close]'); if (c) c.closest('dialog').close(); });
-  const say = (el, t) => el.innerHTML = '<div class="alert alert-bad" role="alert">' + esc(t) + '</div>';
+  const say = (el, t, footEl) => {
+    const html = '<div class="alert alert-bad" role="alert">' + esc(t) + '</div>';
+    el.innerHTML = html;
+    if (footEl) footEl.innerHTML = html;
+    try { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+    toast(t);
+  };
 
   async function load(silent) {
     const prevOpenTickets = D.tickets ? D.tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length : null;
@@ -149,13 +168,19 @@
   function draw() {
     const t = term.toLowerCase();
     if (tab === 'servers') {
-      const rows = D.servers.filter((s) => !t || (s.name + ' ' + label(byId(s.user_id)) + ' ' + s.plan_name).toLowerCase().includes(t));
+      const rows = D.servers.filter((s) => !t || (s.name + ' ' + label(byId(s.user_id)) + ' ' + s.plan_name + ' ' + (s.domain_name || '') + ' ' + (s.public_address || '')).toLowerCase().includes(t));
       $('#list').innerHTML = rows.length ? '<div class="panel"><div class="tw"><table class="t"><thead><tr><th>Servidor</th><th>Cliente</th><th>Configuração</th><th>Vencimento</th><th>Situação</th><th></th></tr></thead><tbody>' + rows.map((s) => {
         const l = daysLeft(s.expires_at);
-        let accInfo = '';
-        const match = (s.internal_note || '').match(/^\[Conta:\s*([^\]]+)\]/);
-        if (match) accInfo = ' · Conta: ' + match[1];
-        return '<tr><td class="first"><b>' + esc(s.name) + '</b><small>' + esc(s.plan_name) + (s.provider_ref ? ' · VPS: ' + esc(s.provider_ref) : ' · sem VPS') + esc(accInfo) + '</small></td>' +
+        const isOnline = agentOnline(s);
+        const hasSeen = !!(s.agent_last_seen);
+        const accInfo = s.provider_account ? ' · Conta: ' + s.provider_account : '';
+        const refInfo = s.provider_ref ? ' · VPS: ' + s.provider_ref : '';
+        const telPill = isOnline
+          ? '<span class="live-pill" style="margin-left:6px">Agente online</span>'
+          : hasSeen
+          ? '<span class="live-pill off" style="margin-left:6px">Agente offline</span>'
+          : '<span class="live-pill off" style="margin-left:6px">Sem agente</span>';
+        return '<tr><td class="first"><b>' + esc(s.name) + '</b>' + telPill + '<small>' + esc(s.plan_name) + esc(refInfo) + esc(accInfo) + (s.public_address ? ' · ' + esc(s.public_address) : '') + '</small></td>' +
           '<td data-l="Cliente">' + esc(label(byId(s.user_id))) + '</td>' +
           '<td data-l="Config." class="num">' + nf(s.vcpu, 0) + ' vCPU · ' + nf(s.ram_gb) + ' GB · ' + nf(s.disk_gb, 0) + ' GB</td>' +
           '<td data-l="Vence">' + fmtDate(s.expires_at) + '<small>' + (l < 0 ? 'há ' + Math.abs(l) + ' dias' : 'em ' + l + ' dias') + '</small></td>' +
@@ -181,7 +206,8 @@
         const st = STATUS_MAP[tk.status] || STATUS_MAP.open;
         const clientTxt = tk.cloud_profiles ? (tk.cloud_profiles.full_name ? tk.cloud_profiles.full_name + ' · ' : '') + tk.cloud_profiles.email : '—';
         const srvTxt = (tk.cloud_servers && tk.cloud_servers.name) || 'Geral';
-        return '<tr><td class="first"><b>' + esc(tk.subject) + '</b></td>' +
+        const prio = (tk.priority === 'high' || tk.priority === 'urgent') ? ' <span class="badge b-warn" style="margin-left:6px;font-size:11px">Prioridade</span>' : '';
+        return '<tr><td class="first"><b>' + esc(tk.subject) + '</b>' + prio + '</td>' +
           '<td data-l="Cliente">' + esc(clientTxt) + '</td>' +
           '<td data-l="Servidor">' + esc(srvTxt) + '</td>' +
           '<td data-l="Abertura">' + fmtDateTime(tk.created_at) + '</td>' +
@@ -199,12 +225,17 @@
   $('#gp').addEventListener('click', () => ($('#cp').value = genPw()));
   $('#fC').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const b = $('#sC'); b.disabled = true;
+    $('#mC').innerHTML = '';
     const email = $('#ce').value.trim(), pw = $('#cp').value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return say($('#mC'), 'Informe um e-mail válido.');
+    if (pw.length < 10) return say($('#mC'), 'A senha inicial precisa ter pelo menos 10 caracteres.');
+    const b = $('#sC'); b.disabled = true;
     try {
-      await invoke('cloud-admin', { action: 'create_customer', email, password: pw, full_name: $('#cn').value, phone: $('#ct').value, company: $('#cc').value });
+      await invoke('cloud-admin', { action: 'create_customer', email, password: pw, full_name: $('#cn').value.trim(), phone: $('#ct').value.trim(), company: $('#cc').value.trim() });
       dC.close();
+      $('#kSub').textContent = 'Envie estes dados ao cliente. A senha não aparece de novo.';
       $('#kT').textContent = 'Branapi Cloud\nEndereço: ' + location.origin + '/cloud/login/\nE-mail: ' + email + '\nSenha: ' + pw;
+      dK.querySelector('h2').textContent = 'Acesso criado';
       dK.showModal(); await load();
     } catch (err) { say($('#mC'), err.message); }
     b.disabled = false;
@@ -232,14 +263,77 @@
     if (e.target.value !== 'custom') applyPreset(e.target.value);
   });
 
+  function renderAgentBox(s) {
+    const box = $('#agentBox');
+    if (!s) {
+      box.innerHTML = '<p class="muted" style="font-size:13px">Salve o servidor primeiro para gerar o comando de instalação em 1 linha do Agente Branapi.</p>';
+      return;
+    }
+    if (!s.agent_token) {
+      box.innerHTML = '<p class="muted" style="font-size:13px;margin-bottom:8px">Token de telemetria ainda não gerado (ou rode <code class="mono">supabase/cloud.sql</code> no Supabase caso ainda não tenha atualizado o banco).</p>' +
+        '<button type="button" class="btn btn-sm" id="btnGenAgentToken">Gerar token do Agente VPS</button>';
+      $('#btnGenAgentToken').addEventListener('click', async () => {
+        try {
+          const res = await invoke('cloud-admin', { action: 'regenerate_agent_token', id: s.id });
+          s.agent_token = res.agent_token;
+          s.agent_last_seen = null;
+          renderAgentBox(s);
+          toast('Token gerado com sucesso');
+        } catch (err) { say($('#mS'), err.message, $('#mSFoot')); }
+      });
+      return;
+    }
+
+    const cmd = agentInstallCmd(s.agent_token);
+    const online = agentOnline(s);
+    const pill = online
+      ? '<span class="live-pill">Conectado · sinal em ' + fmtDateTime(s.agent_last_seen) + '</span>'
+      : s.agent_last_seen
+      ? '<span class="live-pill off">Sem sinal recente · último em ' + fmtDateTime(s.agent_last_seen) + '</span>'
+      : '<span class="live-pill off">Aguardando instalação na VPS</span>';
+
+    box.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+        '<div>' + pill + '</div>' +
+        '<div style="display:flex;gap:8px">' +
+          '<button type="button" class="btn btn-sm btn-primary" id="btnCopyAgent">' + Cloud.icon('copy') + 'Copiar comando</button>' +
+          '<button type="button" class="btn btn-sm" id="btnRegenAgent">Novo token</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="agent-cmd" id="agentCmdText">' + esc(cmd) + '</div>' +
+      '<span class="hint" style="display:block">Execute este comando via SSH como <code class="mono">root</code> (ou <code class="mono">sudo</code>) na VPS Linux/Ubuntu. Ele envia CPU, RAM, Disco, Swap, Rede, Tráfego mensal e Processos em tempo real direto para o painel do cliente, <b>sem exibir nenhum provedor</b>.</span>';
+
+    $('#btnCopyAgent').addEventListener('click', () => copy(cmd));
+    $('#btnRegenAgent').addEventListener('click', async () => {
+      if (!confirm('Gerar um novo token invalida o agente instalado anteriormente nesta VPS até rodar o novo comando. Continuar?')) return;
+      try {
+        const res = await invoke('cloud-admin', { action: 'regenerate_agent_token', id: s.id });
+        s.agent_token = res.agent_token;
+        s.agent_last_seen = null;
+        renderAgentBox(s);
+        toast('Novo token gerado');
+      } catch (err) { say($('#mS'), err.message, $('#mSFoot')); }
+    });
+  }
+
   let editing = null;
   function openServer(s, userId) {
-    editing = s || null; $('#mS').innerHTML = '';
+    editing = s || null;
+    $('#mS').innerHTML = '';
+    $('#mSFoot').innerHTML = '';
     $('#tS').textContent = s ? 'Editar servidor' : 'Atribuir servidor';
-    $('#sU').innerHTML = D.customers.map((c) => '<option value="' + esc(c.id) + '">' + esc(label(c)) + '</option>').join('');
-    $('#sU').disabled = !!s;
+
+    const targetUid = s ? s.user_id : userId || (D.customers[0] && D.customers[0].id);
+    const hasTarget = D.customers.some((c) => c.id === targetUid);
+    const custOpts = D.customers.map((c) => '<option value="' + esc(c.id) + '">' + esc(label(c)) + '</option>');
+    if (targetUid && !hasTarget) {
+      custOpts.unshift('<option value="' + esc(targetUid) + '">Cliente (' + esc(targetUid.slice(0, 8)) + '...)</option>');
+    }
+    $('#sU').innerHTML = custOpts.join('');
+    $('#sU').disabled = false;
+
     const v = (id, x) => ($('#' + id).value = x == null ? '' : x);
-    v('sU', s ? s.user_id : userId || (D.customers[0] && D.customers[0].id));
+    v('sU', targetUid);
     v('sN', s ? s.name : '');
 
     const planName = s ? s.plan_name : 'Cloud Business';
@@ -262,21 +356,15 @@
     v('sDns', s ? s.dns_instructions : '');
     v('sS', s ? s.status : 'active');
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    v('sStarts', s && s.starts_at ? s.starts_at.slice(0, 10) : todayStr);
-    v('sE', s && s.expires_at ? s.expires_at.slice(0, 10) : plusDays(30));
+    const todayStr = fmtInputDate(new Date().toISOString());
+    v('sStarts', s && s.starts_at ? fmtInputDate(s.starts_at) : todayStr);
+    v('sE', s && s.expires_at ? fmtInputDate(s.expires_at) : plusDays(30));
     v('sX', s ? s.notes : '');
     v('sF', s ? s.provider_ref : '');
+    v('sAccount', s ? (s.provider_account || '') : '');
+    v('sI', s ? (s.internal_note || '') : '');
 
-    let account = '', note = (s && s.internal_note) || '';
-    const match = note.match(/^\[Conta:\s*([^\]]+)\]\s*(.*)$/s);
-    if (match) {
-      account = match[1];
-      note = match[2];
-    }
-    v('sAccount', account);
-    v('sI', note);
-
+    renderAgentBox(s);
     dS.showModal();
   }
 
@@ -286,46 +374,74 @@
     const startsVal = $('#sStarts').value;
     const base = startsVal ? new Date(startsVal + 'T12:00:00') : new Date();
     base.setDate(base.getDate() + (+b.dataset.q));
-    $('#sE').value = base.toISOString().slice(0, 10);
+    $('#sE').value = fmtInputDate(base.toISOString());
   }));
 
   $('#fS').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const b = $('#sSave'); b.disabled = true;
+    $('#mS').innerHTML = '';
+    $('#mSFoot').innerHTML = '';
 
-    const acc = $('#sAccount').value.trim();
-    const rawNote = $('#sI').value.trim();
-    const fullInternalNote = acc ? ('[Conta: ' + acc + '] ' + rawNote).trim() : rawNote;
-
+    const userId = $('#sU').value;
+    const name = $('#sN').value.trim();
+    const vcpu = Number(String($('#sV').value).replace(',', '.'));
+    const ram = Number(String($('#sR').value).replace(',', '.'));
+    const disk = Number(String($('#sD').value).replace(',', '.'));
+    const trafficRaw = $('#sT').value.trim();
+    const traffic = trafficRaw === '' ? 0 : Number(trafficRaw.replace(',', '.'));
     const startsVal = $('#sStarts').value;
     const expiresVal = $('#sE').value;
 
+    if (!userId) return say($('#mS'), 'Selecione o cliente assinante.', $('#mSFoot'));
+    if (!name) return say($('#mS'), 'Informe o nome do servidor.', $('#mSFoot'));
+    if (!isFinite(vcpu) || vcpu < 1) return say($('#mS'), 'Informe uma quantidade válida de vCPU (mínimo 1).', $('#mSFoot'));
+    if (!isFinite(ram) || ram < 0.5) return say($('#mS'), 'Informe uma quantidade válida de RAM em GB (mínimo 0.5).', $('#mSFoot'));
+    if (!isFinite(disk) || disk < 1) return say($('#mS'), 'Informe o tamanho do disco em GB (mínimo 1).', $('#mSFoot'));
+    if (!isFinite(traffic) || traffic < 0) return say($('#mS'), 'Informe um valor válido de tráfego (0 para ilimitado).', $('#mSFoot'));
+    if (!startsVal) return say($('#mS'), 'Informe a data de início da contratação.', $('#mSFoot'));
+    if (!expiresVal) return say($('#mS'), 'Informe a data de vencimento (prazo).', $('#mSFoot'));
+
+    const b = $('#sSave'); b.disabled = true; b.textContent = 'Salvando...';
+
     const body = {
-      name: $('#sN').value.trim(),
+      user_id: userId,
+      name,
       plan_name: $('#sP').value.trim() || 'Cloud Business',
-      vcpu: $('#sV').value,
-      ram_gb: $('#sR').value,
-      disk_gb: $('#sD').value,
-      traffic_gb: $('#sT').value,
-      region_label: $('#sG').value.trim(),
-      os_label: $('#sO').value.trim(),
+      vcpu: Math.round(vcpu),
+      ram_gb: ram,
+      disk_gb: Math.round(disk),
+      traffic_gb: Math.round(traffic),
+      region_label: $('#sG').value.trim() || 'Brasil',
+      os_label: $('#sO').value.trim() || 'Ubuntu 24.04 LTS',
       public_address: $('#sA').value.trim(),
       domain_name: $('#sDomain').value.trim() || null,
       dns_instructions: $('#sDns').value.trim() || null,
       status: $('#sS').value,
-      starts_at: startsVal ? startsVal + 'T00:00:00-03:00' : undefined,
-      expires_at: expiresVal ? expiresVal + 'T23:59:59-03:00' : undefined,
+      starts_at: startsVal + 'T12:00:00-03:00',
+      expires_at: expiresVal + 'T18:00:00-03:00',
       notes: $('#sX').value.trim(),
       provider_ref: $('#sF').value.trim(),
-      internal_note: fullInternalNote
+      provider_account: $('#sAccount').value.trim(),
+      internal_note: $('#sI').value.trim()
     };
 
     try {
-      if (editing) await invoke('cloud-admin', Object.assign({ action: 'update_server', id: editing.id }, body));
-      else await invoke('cloud-admin', Object.assign({ action: 'create_server', user_id: $('#sU').value }, body));
-      dS.close(); toast('Servidor salvo com sucesso'); await load();
-    } catch (err) { say($('#mS'), err.message); }
-    b.disabled = false;
+      const res = editing
+        ? await invoke('cloud-admin', Object.assign({ action: 'update_server', id: editing.id }, body))
+        : await invoke('cloud-admin', Object.assign({ action: 'create_server' }, body));
+      dS.close();
+      toast(res.warning ? ('Salvo com aviso: ' + res.warning) : 'Servidor salvo com sucesso');
+      if (!editing && res.agent_token) {
+        dK.querySelector('h2').textContent = 'Servidor criado · Conectar Agente na VPS';
+        $('#kSub').textContent = 'Execute este comando via SSH (root/sudo) na VPS para espelhar CPU, RAM, Disco, Rede e Processos em tempo real no painel do cliente:';
+        $('#kT').textContent = agentInstallCmd(res.agent_token);
+        dK.showModal();
+      }
+      await load();
+    } catch (err) {
+      say($('#mS'), err.message || 'Erro ao salvar servidor.', $('#mSFoot'));
+    }
+    b.disabled = false; b.textContent = 'Salvar';
   });
 
   /* senha */
@@ -333,7 +449,10 @@
   $('#gP').addEventListener('click', () => ($('#pP').value = genPw()));
   $('#fP').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await invoke('cloud-admin', { action: 'reset_password', user_id: pwUser, password: $('#pP').value }); dP.close(); $('#kT').textContent = 'Branapi Cloud\nEndereço: ' + location.origin + '/cloud/login/\nE-mail: ' + byId(pwUser).email + '\nNova senha: ' + $('#pP').value; dK.querySelector('h2').textContent = 'Senha alterada'; dK.showModal(); }
+    $('#mP').innerHTML = '';
+    const pw = $('#pP').value;
+    if (pw.length < 10) return say($('#mP'), 'A senha precisa ter pelo menos 10 caracteres.');
+    try { await invoke('cloud-admin', { action: 'reset_password', user_id: pwUser, password: pw }); dP.close(); $('#kSub').textContent = 'Envie estes dados ao cliente. A senha não aparece de novo.'; $('#kT').textContent = 'Branapi Cloud\nEndereço: ' + location.origin + '/cloud/login/\nE-mail: ' + byId(pwUser).email + '\nNova senha: ' + pw; dK.querySelector('h2').textContent = 'Senha alterada'; dK.showModal(); }
     catch (err) { say($('#mP'), err.message); }
   });
 
@@ -353,6 +472,11 @@
     $('#tTStatus').value = tk.status;
     $('#tTReplyText').value = '';
     $('#tTChatBox').innerHTML = '<div class="skeleton" style="height:80px"></div>';
+    const srvBtn = $('#btnOpenTicketServer');
+    const srvObj = tk.server_id ? D.servers.find((s) => s.id === tk.server_id) : null;
+    srvBtn.hidden = !srvObj;
+    srvBtn.onclick = () => { if (!srvObj) return; dT.close(); openServer(srvObj); };
+
     dT.showModal();
     lastTicketMessagesJson = '';
     await loadTicketMessages(true);
@@ -474,13 +598,13 @@
       else if (a === 'assign') openServer(null, id);
       else if (a === 'pw') { pwUser = id; $('#mP').innerHTML = ''; $('#wP').textContent = label(byId(id)); $('#pP').value = genPw(); dP.showModal(); }
       else if (a === 'renew') { await invoke('cloud-admin', { action: 'renew_server', id, days: 30 }); toast('Renovado por 30 dias'); await load(); }
-      else if (a === 'delS') { if (confirm('Excluir este servidor da conta do cliente? A VPS no fornecedor não é apagada.')) { await invoke('cloud-admin', { action: 'delete_server', id }); await load(); } }
+      else if (a === 'delS') { if (confirm('Excluir este servidor da conta do cliente? A VPS real não é apagada.')) { await invoke('cloud-admin', { action: 'delete_server', id }); await load(); } }
       else if (a === 'delC') { if (confirm('Excluir este cliente e todos os servidores dele?')) { await invoke('cloud-admin', { action: 'delete_customer', user_id: id }); await load(); } }
       else if (a === 'chatT') openTicketChat(id);
     } catch (err) { toast(err.message); }
   });
 
-  // Polling automático da lista geral a cada 10s para detectar novos chamados
+  // Polling automático da lista geral a cada 10s para detectar novos chamados/status do agente
   setInterval(() => {
     if (!dT.open && !dS.open && !dC.open && !dP.open) {
       load(true);

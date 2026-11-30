@@ -110,15 +110,21 @@
   async function rest(path, opts) {
     const s = await session();
     if (!s) { goLogin(); throw new Error('Sessão expirada.'); }
+    const method = (opts && opts.method) || 'GET';
     const res = await fetch(URL_ + '/rest/v1/' + path, {
-      method: (opts && opts.method) || 'GET',
+      method,
       headers: Object.assign({ apikey: ANON, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, (opts && opts.headers) || {}),
       body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
     });
     if (res.status === 401) { clear(); goLogin(); throw new Error('Sessão expirada.'); }
-    if (!res.ok) throw new Error('Não foi possível carregar os dados.');
     const t = await res.text();
-    return t ? JSON.parse(t) : null;
+    let parsed = null;
+    try { parsed = t ? JSON.parse(t) : null; } catch (e) {}
+    if (!res.ok) {
+      const msg = (parsed && (parsed.message || parsed.error_description || parsed.error)) || '';
+      throw new Error(msg && method !== 'GET' ? msg : (method === 'GET' ? 'Não foi possível carregar os dados.' : 'Não foi possível salvar os dados.'));
+    }
+    return parsed;
   }
 
   async function invoke(fn, body) {
@@ -133,7 +139,7 @@
       });
     } catch (e) { throw new Error('Sem conexão. Tente novamente.'); }
     const d = await res.json().catch(() => ({}));
-    if (res.status === 401) { clear(); goLogin(); }
+    if (res.status === 401) { clear(); goLogin(); throw new Error(d.error || 'Sessão expirada.'); }
     if (!res.ok || d.ok === false) throw new Error(d.error || 'Não foi possível concluir.');
     return d;
   }
@@ -228,5 +234,5 @@
     return { session: s, admin, main: $('#main') };
   }
 
-  window.Cloud = { Auth, session, rest, invoke, isAdmin, requireAuth, mountShell, safeNext, esc, $, $$, icon, fmtDate, fmtDateTime, fmtUptime, daysLeft, nf, situation, badge, whatsapp, toast, copy, friendly };
+  window.Cloud = { Auth, session, rest, invoke, isAdmin, requireAuth, mountShell, safeNext, esc, $, $$, icon, fmtDate, fmtDateTime, fmtUptime, daysLeft, nf, situation, badge, whatsapp, toast, copy, friendly, supabaseUrl: URL_ };
 })();

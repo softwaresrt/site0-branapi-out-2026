@@ -1,13 +1,25 @@
-// ADMIN BRANAPI: cria acessos de cliente e atribui servidores.
+// ADMIN BRANAPI: cria acessos de cliente, atribui/edita servidores e gera tokens do agente VPS.
 // Só responde para usuários que estão em public.cloud_admins.
 import { corsHeaders, fail, getCaller, isAdmin, json, serviceClient, UUID_RE } from "../_shared/common.ts";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STATUS = ["active", "suspended", "expired", "provisioning"];
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
-const intIn = (v: unknown, min: number, max: number, d: number) => {
-  const n = Math.round(Number(v)); return isFinite(n) && n >= min && n <= max ? n : d;
+const parseDecimal = (v: unknown) => {
+  const n = Number(String(v ?? "").replace(",", ".").trim());
+  return isFinite(n) ? n : NaN;
 };
+const intIn = (v: unknown, min: number, max: number, d: number) => {
+  const n = Math.round(parseDecimal(v));
+  return isFinite(n) && n >= min && n <= max ? n : d;
+};
+const genToken = () => {
+  const b = new Uint8Array(24);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+};
+const isMissingColErr = (err: any) =>
+  !!err && (err.code === "PGRST204" || err.code === "42703" || /column .* does not exist|schema cache/i.test(err.message ?? ""));
 
 function serverFields(b: any, partial = false) {
   const f: Record<string, unknown> = {};
@@ -17,22 +29,129 @@ function serverFields(b: any, partial = false) {
   set("region_label", str(b.region_label, 80) || "Brasil");
   set("os_label", str(b.os_label, 80) || "Ubuntu 24.04 LTS");
   set("vcpu", intIn(b.vcpu, 1, 256, 1));
-  set("ram_gb", Math.min(2048, Math.max(0.5, Number(b.ram_gb) || 1)));
+  const ramRaw = parseDecimal(b.ram_gb);
+  set("ram_gb", isFinite(ramRaw) ? Math.min(2048, Math.max(0.5, Math.round(ramRaw * 10) / 10)) : 1);
   set("disk_gb", intIn(b.disk_gb, 1, 100000, 25));
-  set("traffic_gb", intIn(b.traffic_gb, 0, 1000000, 1000));
+  set("traffic_gb", intIn(b.traffic_gb, 0, 1000000, 0));
   set("public_address", str(b.public_address, 255) || null);
   set("domain_name", str(b.domain_name, 255) || null);
   set("dns_instructions", str(b.dns_instructions, 2000) || null);
-  set("notes", str(b.notes, 1000) || null);
+  set("notes", str(b.notes, 2000) || null);
   if (!partial || b.status !== undefined) f.status = STATUS.includes(b.status) ? b.status : "active";
   if (!partial || b.expires_at !== undefined) {
     const d = new Date(b.expires_at);
-    if (isNaN(d.getTime())) throw new Error("Prazo (expires_at) inválido.");
+    if (isNaN(d.getTime())) throw new Error("Prazo (data de vencimento) inválido.");
     f.expires_at = d.toISOString();
   }
-  if (b.starts_at) { const s = new Date(b.starts_at); if (!isNaN(s.getTime())) f.starts_at = s.toISOString(); }
+  if (b.starts_at) {
+    const s = new Date(b.starts_at);
+    if (!isNaN(s.getTime())) f.starts_at = s.toISOString();
+  }
+  if (partial && b.user_id !== undefined && UUID_RE.test(String(b.user_id))) {
+    f.user_id = String(b.user_id);
+  }
   if (f.name === "") throw new Error("Informe o nome do servidor.");
   return f;
+}
+
+function packLegacyNote(account: string, note: string): string | null {
+  const cleanNote = note.trim();
+  const cleanAcc = account.replace(/[\[\]\r\n]/g, "").trim();
+  const combined = cleanAcc ? `[Conta: ${cleanAcc}] ${cleanNote}`.trim() : cleanNote;
+  return combined ? combined.slice(0, 4000) : null;
+}
+
+function unpackLegacyNote(raw: string | null | undefined, explicitAcc?: string | null) {
+  const text = String(raw ?? "");
+  const m = text.match(/^\[Conta:\s*([^\]]+)\]\s*(.*)$/s);
+  if (m) {
+    return {
+      provider_account: explicitAcc || m[1].trim(),
+      internal_note: m[2].trim(),
+    };
+  }
+  return {
+    provider_account: explicitAcc || "",
+    internal_note: text,
+  };
+}
+
+async function saveServerRow(db: any, serverId: string | null, userId: string, fields: Record<string, unknown>) {
+  const exec = (payload: Record<string, unknown>) =>
+    serverId
+      ? db.from("cloud_servers").update(payload).eq("id", serverId).select("id,name,expires_at").single()
+      : db.from("cloud_servers").insert({ ...payload, user_id: userId }).select("id,name,expires_at").single();
+
+  let res = await exec(fields);
+  if (res.error && isMissingColErr(res.error)) {
+    // Fallback caso alguma coluna nova de migração ainda não exista no banco
+    const stripped = { ...fields };
+    delete stripped.domain_name;
+    delete stripped.dns_instructions;
+    res = await exec(stripped);
+    if (!res.error) return { data: res.data, warning: "Atualize o SQL supabase/cloud.sql para salvar domínio/DNS." };
+  }
+  if (res.error) {
+    console.error("saveServerRow error:", res.error);
+    throw new Error(`Erro ao salvar servidor: ${res.error.message || "verifique os campos e o banco"}`);
+  }
+  return { data: res.data, warning: null as string | null };
+}
+
+async function saveBackendRow(
+  db: any,
+  serverId: string,
+  opts: { provider_ref: string; provider_account: string; internal_note: string; ensureToken?: boolean },
+) {
+  const ref = str(opts.provider_ref, 255);
+  const acc = str(opts.provider_account, 255);
+  const note = str(opts.internal_note, 4000);
+
+  let existingToken: string | null = null;
+  const ex = await db
+    .from("cloud_server_backend")
+    .select("agent_token")
+    .eq("server_id", serverId)
+    .maybeSingle();
+  if (!ex.error && ex.data?.agent_token) {
+    existingToken = ex.data.agent_token;
+  }
+
+  const token = existingToken || (opts.ensureToken ? genToken() : null);
+  const hasAny = !!(ref || acc || note || token);
+  if (!hasAny) {
+    const del = await db.from("cloud_server_backend").delete().eq("server_id", serverId);
+    if (del.error) console.error("delete backend error:", del.error);
+    return { token: null, warning: null as string | null };
+  }
+
+  const fullPayload: Record<string, unknown> = {
+    server_id: serverId,
+    provider_ref: ref || "manual",
+    provider_account: acc || null,
+    internal_note: note || null,
+  };
+  if (token) fullPayload.agent_token = token;
+
+  let res = await db.from("cloud_server_backend").upsert(fullPayload);
+  if (res.error && isMissingColErr(res.error)) {
+    // Fallback para esquema antigo de cloud_server_backend (sem provider_account / agent_token)
+    const legacyRes = await db.from("cloud_server_backend").upsert({
+      server_id: serverId,
+      provider_ref: ref || "manual",
+      internal_note: packLegacyNote(acc, note),
+    });
+    if (legacyRes.error) {
+      console.error("saveBackendRow legacy error:", legacyRes.error);
+      throw new Error(`Erro ao salvar dados internos da VPS: ${legacyRes.error.message}`);
+    }
+    return { token: null, warning: "Rode supabase/cloud.sql no SQL Editor para ativar o Agente VPS." };
+  }
+  if (res.error) {
+    console.error("saveBackendRow error:", res.error);
+    throw new Error(`Erro ao salvar dados internos da VPS: ${res.error.message}`);
+  }
+  return { token, warning: null as string | null };
 }
 
 Deno.serve(async (req) => {
@@ -52,18 +171,42 @@ Deno.serve(async (req) => {
   try {
     switch (b.action) {
       case "overview": {
-        const [{ data: customers }, { data: servers }, { data: backends }] = await Promise.all([
+        const [{ data: customers, error: cErr }, { data: servers, error: sErr }] = await Promise.all([
           db.from("cloud_profiles").select("*").order("created_at", { ascending: false }),
           db.from("cloud_servers").select("*").order("expires_at", { ascending: true }),
-          db.from("cloud_server_backend").select("server_id,provider_ref,internal_note"),
         ]);
-        const map = new Map((backends ?? []).map((x) => [x.server_id, x]));
+        if (cErr) throw new Error(cErr.message);
+        if (sErr) throw new Error(sErr.message);
+
+        let backends: any[] = [];
+        const bRes = await db
+          .from("cloud_server_backend")
+          .select("server_id,provider_ref,provider_account,internal_note,agent_token,agent_last_seen");
+        if (!bRes.error) {
+          backends = bRes.data ?? [];
+        } else if (isMissingColErr(bRes.error)) {
+          const legacyB = await db
+            .from("cloud_server_backend")
+            .select("server_id,provider_ref,internal_note");
+          backends = legacyB.data ?? [];
+        }
+
+        const map = new Map(backends.map((x) => [x.server_id, x]));
         return json(req, {
           ok: true,
           customers: customers ?? [],
-          servers: (servers ?? []).map((s) => ({
-            ...s, provider_ref: map.get(s.id)?.provider_ref ?? "", internal_note: map.get(s.id)?.internal_note ?? "",
-          })),
+          servers: (servers ?? []).map((s) => {
+            const bk = map.get(s.id);
+            const parsed = unpackLegacyNote(bk?.internal_note, bk?.provider_account);
+            return {
+              ...s,
+              provider_ref: bk?.provider_ref === "manual" ? "" : (bk?.provider_ref ?? ""),
+              provider_account: parsed.provider_account,
+              internal_note: parsed.internal_note,
+              agent_token: bk?.agent_token ?? "",
+              agent_last_seen: bk?.agent_last_seen ?? null,
+            };
+          }),
         });
       }
 
@@ -77,7 +220,7 @@ Deno.serve(async (req) => {
           user_metadata: { full_name: str(b.full_name, 160), phone: str(b.phone, 40), company: str(b.company, 160) },
           app_metadata: { created_by: "branapi_admin" },
         });
-        if (error) return fail(req, 400, /already|registered/i.test(error.message) ? "Este e-mail já tem cadastro." : "Não foi possível criar o acesso.");
+        if (error) return fail(req, 400, /already|registered/i.test(error.message) ? "Este e-mail já tem cadastro." : `Não foi possível criar o acesso: ${error.message}`);
         await log(null, data.user.id, "customer_created", email);
         return json(req, { ok: true, user_id: data.user.id });
       }
@@ -87,7 +230,7 @@ Deno.serve(async (req) => {
         const password = String(b.password ?? "");
         if (password.length < 10) return fail(req, 400, "A senha precisa ter pelo menos 10 caracteres.");
         const { error } = await db.auth.admin.updateUserById(b.user_id, { password });
-        if (error) return fail(req, 400, "Não foi possível trocar a senha.");
+        if (error) return fail(req, 400, `Não foi possível trocar a senha: ${error.message}`);
         await log(null, b.user_id, "password_reset");
         return json(req, { ok: true });
       }
@@ -96,41 +239,69 @@ Deno.serve(async (req) => {
         if (!UUID_RE.test(b.user_id)) return fail(req, 400, "Cliente inválido.");
         if (b.user_id === caller.id) return fail(req, 400, "Você não pode excluir o próprio acesso.");
         const { error } = await db.auth.admin.deleteUser(b.user_id);
-        if (error) return fail(req, 400, "Não foi possível excluir o cliente.");
+        if (error) return fail(req, 400, `Não foi possível excluir o cliente: ${error.message}`);
         return json(req, { ok: true });
       }
 
       case "create_server": {
         if (!UUID_RE.test(b.user_id)) return fail(req, 400, "Escolha o cliente.");
         const fields = serverFields(b);
-        const { data: server, error } = await db.from("cloud_servers")
-          .insert({ ...fields, user_id: b.user_id }).select().single();
-        if (error) return fail(req, 400, "Não foi possível criar o servidor.");
-        const ref = str(b.provider_ref, 255);
-        const note = str(b.internal_note, 1000);
-        if (ref || note) await db.from("cloud_server_backend").insert({ server_id: server.id, provider_ref: ref || "manual", internal_note: note || null });
-        await log(server.id, b.user_id, "server_assigned", `${server.name} até ${server.expires_at}`);
-        return json(req, { ok: true, server_id: server.id });
+        const saved = await saveServerRow(db, null, b.user_id, fields);
+        const bk = await saveBackendRow(db, saved.data.id, {
+          provider_ref: b.provider_ref,
+          provider_account: b.provider_account,
+          internal_note: b.internal_note,
+          ensureToken: true,
+        });
+        await log(saved.data.id, b.user_id, "server_assigned", `${saved.data.name} até ${saved.data.expires_at}`);
+        return json(req, {
+          ok: true,
+          server_id: saved.data.id,
+          agent_token: bk.token,
+          warning: saved.warning || bk.warning,
+        });
       }
 
       case "update_server": {
         if (!UUID_RE.test(b.id)) return fail(req, 400, "Servidor inválido.");
         const fields = serverFields(b, true);
+        let warning: string | null = null;
         if (Object.keys(fields).length) {
-          const { error } = await db.from("cloud_servers").update(fields).eq("id", b.id);
-          if (error) return fail(req, 400, "Não foi possível salvar.");
+          const saved = await saveServerRow(db, b.id, "", fields);
+          warning = saved.warning;
         }
-        if (b.provider_ref !== undefined || b.internal_note !== undefined) {
-          const ref = str(b.provider_ref, 255);
-          const note = str(b.internal_note, 1000);
-          if (ref || note) {
-            await db.from("cloud_server_backend").upsert({ server_id: b.id, provider_ref: ref || "manual", internal_note: note || null });
-          } else {
-            await db.from("cloud_server_backend").delete().eq("server_id", b.id);
-          }
-        }
+        const bk = await saveBackendRow(db, b.id, {
+          provider_ref: b.provider_ref ?? "",
+          provider_account: b.provider_account ?? "",
+          internal_note: b.internal_note ?? "",
+          ensureToken: true,
+        });
         await log(b.id, null, "server_updated");
-        return json(req, { ok: true });
+        return json(req, {
+          ok: true,
+          agent_token: bk.token,
+          warning: warning || bk.warning,
+        });
+      }
+
+      case "regenerate_agent_token": {
+        if (!UUID_RE.test(b.id)) return fail(req, 400, "Servidor inválido.");
+        const token = genToken();
+        const { data: ex } = await db
+          .from("cloud_server_backend")
+          .select("provider_ref,provider_account,internal_note")
+          .eq("server_id", b.id)
+          .maybeSingle();
+        const { error } = await db.from("cloud_server_backend").upsert({
+          server_id: b.id,
+          provider_ref: ex?.provider_ref || "manual",
+          provider_account: ex?.provider_account || null,
+          internal_note: ex?.internal_note || null,
+          agent_token: token,
+          agent_last_seen: null,
+        });
+        if (error) return fail(req, 400, `Não foi possível gerar o token: ${error.message}`);
+        return json(req, { ok: true, agent_token: token });
       }
 
       case "renew_server": {
@@ -140,14 +311,16 @@ Deno.serve(async (req) => {
         if (!s) return fail(req, 404, "Servidor não encontrado.");
         const base = Math.max(Date.now(), new Date(s.expires_at).getTime());
         const next = new Date(base + days * 86_400_000).toISOString();
-        await db.from("cloud_servers").update({ expires_at: next, status: "active" }).eq("id", b.id);
+        const { error } = await db.from("cloud_servers").update({ expires_at: next, status: "active" }).eq("id", b.id);
+        if (error) return fail(req, 400, `Não foi possível renovar: ${error.message}`);
         await log(b.id, null, "server_renewed", `+${days} dias`);
         return json(req, { ok: true, expires_at: next });
       }
 
       case "delete_server": {
         if (!UUID_RE.test(b.id)) return fail(req, 400, "Servidor inválido.");
-        await db.from("cloud_servers").delete().eq("id", b.id);
+        const { error } = await db.from("cloud_servers").delete().eq("id", b.id);
+        if (error) return fail(req, 400, `Não foi possível excluir: ${error.message}`);
         return json(req, { ok: true });
       }
 

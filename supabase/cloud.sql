@@ -3,6 +3,15 @@
 -- Rode inteiro no Supabase > SQL Editor. É idempotente (pode rodar de novo).
 -- ============================================================================
 
+-- Garante função auxiliar de updated_at mesmo se schema.sql não tiver sido rodado
+CREATE OR REPLACE FUNCTION public.handle_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 -- 1. ADMINS ------------------------------------------------------------------
 -- Só quem está aqui é admin da Branapi. Cliente que se cadastra NÃO entra aqui.
 CREATE TABLE IF NOT EXISTS public.cloud_admins (
@@ -102,16 +111,98 @@ BEFORE UPDATE ON public.cloud_servers
 FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
 
 -- 4. VÍNCULO COM O FORNECEDOR (NUNCA exposto ao cliente) ---------------------
--- Aqui fica o id da VPS no fornecedor. RLS ligado e SEM nenhuma policy:
--- só a service_role (edge functions) consegue ler/escrever.
+-- Aqui fica o id da VPS no fornecedor e o token do agente de telemetria.
+-- RLS ligado e SEM nenhuma policy: só a service_role (edge functions) acessa.
 CREATE TABLE IF NOT EXISTS public.cloud_server_backend (
-    server_id    UUID PRIMARY KEY REFERENCES public.cloud_servers(id) ON DELETE CASCADE,
-    provider_ref VARCHAR(255) NOT NULL,           -- id da instância no fornecedor
-    internal_note TEXT,
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    server_id        UUID PRIMARY KEY REFERENCES public.cloud_servers(id) ON DELETE CASCADE,
+    provider_ref     VARCHAR(255) NOT NULL DEFAULT 'manual', -- id da instância no fornecedor
+    provider_account VARCHAR(255),                           -- conta/fornecedor interno (ex: Conta 1)
+    internal_note    TEXT,
+    agent_token      VARCHAR(128),                           -- token secreto do agente de monitoramento
+    agent_last_seen  TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.cloud_server_backend ALTER COLUMN provider_ref SET DEFAULT 'manual';
+ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS provider_account VARCHAR(255);
+ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS agent_token VARCHAR(128);
+ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS agent_last_seen TIMESTAMPTZ;
+ALTER TABLE public.cloud_server_backend ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_server_backend_token
+    ON public.cloud_server_backend (agent_token) WHERE agent_token IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trigger_cloud_server_backend_updated_at ON public.cloud_server_backend;
+CREATE TRIGGER trigger_cloud_server_backend_updated_at
+BEFORE UPDATE ON public.cloud_server_backend
+FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+
 ALTER TABLE public.cloud_server_backend ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cloud_server_backend FROM anon, authenticated;
+
+-- 4.1 TELEMETRIA INTERNA DAS VPS (NUNCA exposta diretamente ao cliente) -------
+-- O agente instalado na VPS envia uso real para a edge function cloud-telemetry.
+-- O cliente lê apenas métricas normalizadas sem fornecedor via cloud-server.
+CREATE TABLE IF NOT EXISTS public.cloud_server_metrics (
+    id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    server_id           UUID NOT NULL REFERENCES public.cloud_servers(id) ON DELETE CASCADE,
+    collected_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    power               VARCHAR(16) NOT NULL DEFAULT 'running',
+    uptime_s            BIGINT,
+    cpu_pct             NUMERIC(5,2),
+    cpu_cores           INT,
+    load_1m             NUMERIC(6,2),
+    load_5m             NUMERIC(6,2),
+    load_15m            NUMERIC(6,2),
+    ram_used_mb         INT,
+    ram_total_mb        INT,
+    swap_used_mb        INT,
+    swap_total_mb       INT,
+    disk_used_gb        NUMERIC(10,2),
+    disk_total_gb       NUMERIC(10,2),
+    net_in_mbps         NUMERIC(10,3),
+    net_out_mbps        NUMERIC(10,3),
+    traffic_rx_bytes    BIGINT,
+    traffic_tx_bytes    BIGINT,
+    traffic_month_bytes BIGINT,
+    traffic_month_gb    NUMERIC(10,2),
+    processes           INT,
+    top_processes       JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_cloud_server_metrics_server_time
+    ON public.cloud_server_metrics (server_id, collected_at DESC);
+ALTER TABLE public.cloud_server_metrics ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cloud_server_metrics FROM anon, authenticated;
+
+-- 4.2 SOLICITAÇÕES DE UPGRADE DE CAPACIDADE ----------------------------------
+CREATE TABLE IF NOT EXISTS public.cloud_upgrade_requests (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    server_id          UUID NOT NULL REFERENCES public.cloud_servers(id) ON DELETE CASCADE,
+    user_id            UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    ticket_id          UUID,
+    current_plan       VARCHAR(80),
+    target_plan        VARCHAR(80) NOT NULL,
+    billing_cycle      VARCHAR(20) NOT NULL DEFAULT 'monthly',
+    desired_vcpu       INT,
+    desired_ram_gb     NUMERIC(6,1),
+    desired_disk_gb    INT,
+    desired_traffic_gb INT,
+    notes              TEXT,
+    status             VARCHAR(20) NOT NULL DEFAULT 'pending'
+                       CHECK (status IN ('pending','approved','applied','cancelled')),
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_cloud_upgrade_requests_server ON public.cloud_upgrade_requests (server_id, created_at DESC);
+DROP TRIGGER IF EXISTS trigger_cloud_upgrade_requests_updated_at ON public.cloud_upgrade_requests;
+CREATE TRIGGER trigger_cloud_upgrade_requests_updated_at
+BEFORE UPDATE ON public.cloud_upgrade_requests
+FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ALTER TABLE public.cloud_upgrade_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "cliente le proprios upgrades" ON public.cloud_upgrade_requests;
+CREATE POLICY "cliente le proprios upgrades" ON public.cloud_upgrade_requests
+    FOR SELECT TO authenticated USING (user_id = auth.uid() OR public.is_cloud_admin());
+REVOKE INSERT, UPDATE, DELETE ON public.cloud_upgrade_requests FROM anon, authenticated;
+GRANT SELECT ON public.cloud_upgrade_requests TO authenticated;
 
 -- 5. HISTÓRICO DE AÇÕES -------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.cloud_events (

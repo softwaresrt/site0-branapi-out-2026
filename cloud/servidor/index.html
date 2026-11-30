@@ -7,20 +7,28 @@
 <meta name="theme-color" content="#ffffff">
 <title>Servidor | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=2">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=3">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=2"></script>
+<script src="/cloud/js/cloud.js?v=3"></script>
 <script>
 (async function () {
-  const { esc, $, rest, invoke, nf, fmtDate, fmtDateTime, fmtUptime, daysLeft, situation, badge, whatsapp, copy, toast } = Cloud;
+  const { esc, $, $$, rest, invoke, nf, fmtDate, fmtDateTime, fmtUptime, daysLeft, situation, badge, whatsapp, copy, toast } = Cloud;
   const shell = await Cloud.mountShell({ active: 'servers' });
   const main = shell.main, me = shell.session.user;
   const id = new URLSearchParams(location.search).get('id') || '';
 
-  const EVENTS = { power_start: 'Você ligou o servidor', power_stop: 'Você desligou o servidor', power_reboot: 'Você reiniciou o servidor',
-    server_assigned: 'Servidor liberado na sua conta', server_renewed: 'Plano renovado', server_updated: 'Dados do plano atualizados', password_reset: 'Senha alterada pela Branapi' };
+  const EVENTS = {
+    power_start: 'Você ligou o servidor',
+    power_stop: 'Você desligou o servidor',
+    power_reboot: 'Você reiniciou o servidor',
+    server_assigned: 'Servidor liberado na sua conta',
+    server_renewed: 'Plano renovado',
+    server_updated: 'Dados do plano atualizados',
+    password_reset: 'Senha alterada pela Branapi',
+    upgrade_requested: 'Solicitação de upgrade enviada'
+  };
 
   function notFound() {
     main.innerHTML = '<div class="crumbs"><a href="/cloud/">Servidores</a></div><div class="panel"><div class="empty"><h3>Servidor não encontrado</h3><p>Ele pode ter sido removido ou não pertence a esta conta.</p><a class="btn" href="/cloud/">Voltar para Servidores</a></div></div>';
@@ -39,6 +47,7 @@
   const total = Math.max(1, (new Date(server.expires_at) - new Date(server.starts_at)) / 86400000);
   const usedPct = Math.min(100, Math.max(0, ((total - left) / total) * 100));
   const renewUrl = '/cloud/suporte/';
+  const trafficLabel = server.traffic_gb > 0 ? nf(server.traffic_gb, 0) + ' GB/mês' : 'Ilimitado';
 
   let banner = '';
   if (sit.key === 'expired') banner = '<div class="alert alert-bad">Este plano venceu em ' + fmtDate(server.expires_at) + '. Solicite a renovação para voltar a usar o servidor. <a class="link" href="' + esc(renewUrl) + '">Abrir chamado de renovação</a></div>';
@@ -53,14 +62,15 @@
       '<button class="btn" data-p="reboot" disabled>' + Cloud.icon('refresh') + 'Reiniciar</button>' +
       '<button class="btn" data-p="stop" disabled>' + Cloud.icon('power') + 'Desligar</button>' +
       '<button class="btn" data-p="start" disabled>Ligar</button>' +
-      '<a class="btn btn-primary" href="' + esc(renewUrl) + '">Solicitar renovação</a></div></div>' +
+      '<button class="btn btn-primary" id="btnUpgrade" type="button">⚡ Fazer Upgrade</button>' +
+      '<a class="btn" href="' + esc(renewUrl) + '">Solicitar renovação</a></div></div>' +
     banner +
-    '<div class="panel"><header><h2>Resumo</h2></header><div class="body"><dl class="kv">' +
+    '<div class="panel"><header><h2>Resumo do plano contratado</h2><button class="btn btn-sm" id="btnUpgradeCard" type="button">Aumentar capacidade</button></header><div class="body"><dl class="kv">' +
       '<div><dt>Plano</dt><dd>' + esc(server.plan_name) + '</dd></div>' +
       '<div><dt>Processador</dt><dd class="num">' + nf(server.vcpu, 0) + ' vCPU</dd></div>' +
       '<div><dt>Memória</dt><dd class="num">' + nf(server.ram_gb) + ' GB</dd></div>' +
       '<div><dt>Disco</dt><dd class="num">' + nf(server.disk_gb, 0) + ' GB</dd></div>' +
-      '<div><dt>Tráfego incluso</dt><dd class="num">' + nf(server.traffic_gb, 0) + ' GB/mês</dd></div>' +
+      '<div><dt>Tráfego incluso</dt><dd class="num">' + esc(trafficLabel) + '</dd></div>' +
       '<div><dt>Sistema operacional</dt><dd>' + esc(server.os_label) + '</dd></div>' +
       '<div><dt>Região</dt><dd>' + esc(server.region_label) + '</dd></div>' +
       '<div><dt>Endereço de acesso</dt><dd>' + (server.public_address ? '<span class="copy"><span class="mono">' + esc(server.public_address) + '</span><button class="btn btn-sm" id="cp" type="button">' + Cloud.icon('copy') + 'Copiar</button></span>' : '<span class="muted">Será informado pela Branapi</span>') + '</dd></div>' +
@@ -79,13 +89,13 @@
           '<div class="dns-record">' +
             '<small>Tipo A (Domínio Raiz / @)</small>' +
             '<div class="dns-val"><span class="mono">' + (server.public_address ? esc(server.public_address) : 'IP pendente') + '</span>' +
-              (server.public_address ? '<button class="btn btn-sm" type="button" onclick="Cloud.copy(\'' + esc(server.public_address) + '\')">' + Cloud.icon('copy') + 'Copiar IP</button>' : '') +
+              (server.public_address ? '<button class="btn btn-sm" id="cpIpDns" type="button">' + Cloud.icon('copy') + 'Copiar IP</button>' : '') +
             '</div>' +
           '</div>' +
           '<div class="dns-record">' +
             '<small>Tipo CNAME (Subdomínio www)</small>' +
             '<div class="dns-val"><span class="mono">' + (server.domain_name ? esc(server.domain_name) : '@') + '</span>' +
-              '<button class="btn btn-sm" type="button" onclick="Cloud.copy(\'' + (server.domain_name ? esc(server.domain_name) : '@') + '\')">' + Cloud.icon('copy') + 'Copiar</button>' +
+              '<button class="btn btn-sm" id="cpCnameDns" type="button">' + Cloud.icon('copy') + 'Copiar</button>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -93,17 +103,52 @@
       (server.dns_instructions ? '<div style="margin-top:14px;padding:12px 14px;background:#fff;border:1px dashed var(--line-strong);border-radius:6px;font-size:13px"><b style="display:block;margin-bottom:4px">Instruções adicionais da Branapi:</b><span style="white-space:pre-wrap">' + esc(server.dns_instructions) + '</span></div>' : '') +
       '<p class="hint" style="margin-top:12px">Adicione estes registros na zona DNS onde você gerencia o seu domínio. A propagação costuma levar entre 15 minutos e 2 horas.</p>' +
     '</div></div>' +
-    '<div class="page-head" style="margin:28px 0 14px"><div><h2 style="font-size:18px">Consumo</h2><p id="stamp">Carregando...</p></div><div class="actions"><button class="btn btn-sm" id="rm">' + Cloud.icon('refresh') + 'Atualizar</button></div></div>' +
+    '<div class="page-head" style="margin:28px 0 14px"><div><h2 style="font-size:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">Consumo do Servidor <span id="liveBadge"></span></h2><p id="stamp">Carregando...</p></div><div class="actions"><button class="btn btn-sm" id="rm">' + Cloud.icon('refresh') + 'Atualizar</button><button class="btn btn-sm btn-primary" id="btnUpgradeUsage" type="button">⚡ Aumentar capacidade</button></div></div>' +
     '<div id="usage"><div class="meters"><div class="skeleton" style="height:112px"></div><div class="skeleton" style="height:112px"></div><div class="skeleton" style="height:112px"></div><div class="skeleton" style="height:112px"></div></div></div>' +
-    '<div class="panel"><header><h2>Atividade</h2></header><div class="body" id="ev"><div class="skeleton" style="height:60px"></div></div></div>';
+    '<div class="panel"><header><h2>Atividade</h2></header><div class="body" id="ev"><div class="skeleton" style="height:60px"></div></div></div>' +
+
+    '<dialog id="dUp" style="max-width:680px"><form method="dialog" id="fUp" novalidate>' +
+      '<header><h2>Aumentar capacidade do servidor</h2><button class="x" type="button" id="upClose" aria-label="Fechar">×</button></header>' +
+      '<div class="dbody">' +
+        '<div id="mUp"></div>' +
+        '<div class="alert alert-info" id="upCurBox" style="margin-bottom:14px"></div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">' +
+          '<label style="font-weight:700;font-size:13px">Escolha o novo nível de capacidade</label>' +
+          '<div class="cycle-tabs" role="group" aria-label="Ciclo">' +
+            '<button type="button" data-cycle="monthly" aria-pressed="true">Mensal</button>' +
+            '<button type="button" data-cycle="yearly" aria-pressed="false">Anual (até 30% OFF)</button>' +
+            '<button type="button" data-cycle="custom" aria-pressed="false">Personalizado</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="upPresetWrap"><div class="upgrade-grid" id="upGrid"></div></div>' +
+        '<div id="upCustomWrap" hidden>' +
+          '<div class="grid2">' +
+            '<div class="field"><label for="uVcpu">vCPU desejada</label><input class="input" id="uVcpu" type="number" min="1" step="1"></div>' +
+            '<div class="field"><label for="uRam">Memória RAM (GB)</label><input class="input" id="uRam" type="number" min="1" step="any"></div>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<div class="field"><label for="uDisk">Disco SSD (GB)</label><input class="input" id="uDisk" type="number" min="20" step="10"></div>' +
+            '<div class="field"><label for="uTraffic">Tráfego mensal (GB · 0 = ilimitado)</label><input class="input" id="uTraffic" type="number" min="0" step="500"></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="field"><label for="uNotes">Observações adicionais (opcional)</label><textarea class="input" id="uNotes" maxlength="1000" placeholder="Ex: Quero migrar sem downtime, preciso aumentar a RAM com urgência..."></textarea></div>' +
+      '</div>' +
+      '<footer>' +
+        '<button class="btn" type="button" id="upCancel">Cancelar</button>' +
+        '<a class="btn" id="upWpp" target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a>' +
+        '<button class="btn btn-primary" id="upSubmit" type="submit">Solicitar Upgrade</button>' +
+      '</footer>' +
+    '</form></dialog>';
 
   const cp = $('#cp'); if (cp) cp.addEventListener('click', () => copy(server.public_address));
+  const cpIpDns = $('#cpIpDns'); if (cpIpDns) cpIpDns.addEventListener('click', () => copy(server.public_address));
+  const cpCnameDns = $('#cpCnameDns'); if (cpCnameDns) cpCnameDns.addEventListener('click', () => copy(server.domain_name || '@'));
 
   /* ----- gráficos ----- */
   function chart(series, lines, opt) {
     const W = 600, H = 220, L = 40, R = 12, T = 12, B = 26;
     const pts = series.length;
-    if (pts < 2) return '<p class="muted">Ainda não há histórico suficiente.</p>';
+    if (pts < 2) return '<p class="muted">Coletando histórico para o gráfico das últimas 24h...</p>';
     const max = opt.max || Math.max(1, Math.ceil(Math.max.apply(null, series.map((p) => Math.max.apply(null, lines.map((l) => p[l.k])))) * 1.15 * 10) / 10);
     const x = (i) => L + (i / (pts - 1)) * (W - L - R), y = (v) => T + (1 - Math.min(v, max) / max) * (H - T - B);
     let g = '';
@@ -121,11 +166,15 @@
   }
 
   let power = 'unknown';
+  let powerCapable = false;
+  let lastMetrics = null;
+
   function setButtons() {
-    const can = active && power !== 'unknown';
+    const can = active && powerCapable && power !== 'unknown';
     document.querySelectorAll('[data-p]').forEach((b) => {
       const p = b.dataset.p;
       b.disabled = !can || (p === 'start' && power === 'running') || ((p === 'stop' || p === 'reboot') && power === 'stopped');
+      b.title = powerCapable ? '' : 'Comandos de energia disponíveis mediante solicitação no suporte';
     });
   }
 
@@ -134,37 +183,240 @@
     let r;
     try { r = await invoke('cloud-server', { action: 'metrics', server_id: id }); }
     catch (e) { box.innerHTML = '<div class="alert alert-bad">' + esc(e.message) + '</div>'; $('#stamp').textContent = ''; return; }
+    powerCapable = !!r.power_capable;
     if (!r.available) {
-      const t = { provisioning: 'O consumo aparece aqui assim que o servidor estiver pronto.', unreachable: 'Não conseguimos atualizar o consumo agora. Tente atualizar em instantes.', pending: 'As métricas deste servidor ainda não estão disponíveis. Se ele acabou de ser liberado, aguarde alguns minutos.' }[r.reason] || 'Consumo indisponível no momento.';
+      const t = {
+        provisioning: 'O consumo aparece aqui assim que o servidor estiver pronto.',
+        unreachable: 'Não conseguimos atualizar o consumo agora. Tente atualizar em instantes.',
+        pending: 'A telemetria em tempo real está aguardando a primeira leitura do servidor. Se você acabou de contratar, nossa equipe finaliza a conexão em instantes.'
+      }[r.reason] || 'Consumo indisponível no momento.';
+      $('#liveBadge').innerHTML = '<span class="live-pill off">Aguardando leitura</span>';
       box.innerHTML = '<div class="panel"><div class="empty"><h3>Consumo indisponível</h3><p>' + esc(t) + '</p></div></div>';
       $('#stamp').textContent = ''; power = 'unknown'; setButtons(); return;
     }
-    const m = r.metrics; power = m.power; setButtons();
-    const ramPct = m.ram_total_mb ? (m.ram_used_mb / m.ram_total_mb) * 100 : null;
+
+    const m = r.metrics;
+    lastMetrics = m;
+    power = m.power;
+    if (typeof m.power_capable === 'boolean') powerCapable = m.power_capable;
+    setButtons();
+
+    const ramTotalMb = m.ram_total_mb || (server.ram_gb * 1024);
+    const ramPct = ramTotalMb && m.ram_used_mb != null ? (m.ram_used_mb / ramTotalMb) * 100 : null;
     const diskTotal = m.disk_total_gb || server.disk_gb;
     const diskPct = m.disk_used_gb != null && diskTotal ? (m.disk_used_gb / diskTotal) * 100 : null;
     const quota = server.traffic_gb;
-    const trPct = m.traffic_used_gb != null && quota ? (m.traffic_used_gb / quota) * 100 : null;
-    $('#stamp').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · ' + (m.power === 'running' ? 'Servidor ligado há ' + fmtUptime(m.uptime_s) : m.power === 'stopped' ? 'Servidor desligado' : 'Estado desconhecido');
+    const trPct = m.traffic_used_gb != null && quota > 0 ? (m.traffic_used_gb / quota) * 100 : null;
+
+    if (m.source === 'agent') {
+      $('#liveBadge').innerHTML = m.online
+        ? '<span class="live-pill">Ao vivo</span>'
+        : '<span class="live-pill off">Última leitura desatualizada</span>';
+    } else {
+      $('#liveBadge').innerHTML = m.power === 'running' ? '<span class="live-pill">Online</span>' : '';
+    }
+
+    const collectedText = m.collected_at ? ('Última coleta às ' + new Date(m.collected_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })) : ('Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+    $('#stamp').textContent = collectedText + ' · ' + (m.power === 'running' ? 'Servidor ligado há ' + fmtUptime(m.uptime_s) : m.power === 'stopped' ? 'Servidor desligado' : 'Estado em verificação');
+
+    const alerts = [];
+    if (m.cpu_pct != null && m.cpu_pct >= 80) alerts.push('Processador em ' + nf(m.cpu_pct, 0) + '%');
+    if (ramPct != null && ramPct >= 80) alerts.push('Memória RAM em ' + nf(ramPct, 0) + '%');
+    if (diskPct != null && diskPct >= 80) alerts.push('Disco em ' + nf(diskPct, 0) + '%');
+    if (trPct != null && trPct >= 80) alerts.push('Tráfego em ' + nf(trPct, 0) + '%');
+
+    const capacityAlert = alerts.length
+      ? '<div class="alert alert-warn" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+          '<span><b>Atenção ao consumo:</b> ' + esc(alerts.join(' · ')) + '. Recomendamos aumentar a capacidade para manter a velocidade.</span>' +
+          '<button type="button" class="btn btn-sm btn-primary" id="btnAlertUpgrade">Fazer Upgrade</button>' +
+        '</div>'
+      : '';
+
+    const hasStrip = m.load_1m != null || m.net_in_mbps != null || m.swap_total_mb != null || m.processes != null;
+    const stripHtml = hasStrip
+      ? '<div class="telemetry-strip">' +
+          '<div class="t-item"><small>Carga do sistema (1m · 5m · 15m)</small><b class="num">' + (m.load_1m != null ? nf(m.load_1m, 2) + ' · ' + nf(m.load_5m, 2) + ' · ' + nf(m.load_15m, 2) : '—') + '</b></div>' +
+          '<div class="t-item"><small>Tráfego de rede instantâneo</small><b class="num">' + (m.net_in_mbps != null ? '↓ ' + nf(m.net_in_mbps, 2) + ' Mbps · ↑ ' + nf(m.net_out_mbps, 2) + ' Mbps' : '—') + '</b></div>' +
+          '<div class="t-item"><small>Memória Swap</small><b class="num">' + (m.swap_total_mb > 0 ? nf(m.swap_used_mb, 0) + ' de ' + nf(m.swap_total_mb, 0) + ' MB' : 'Desativada') + '</b></div>' +
+          '<div class="t-item"><small>Processos ativos</small><b class="num">' + (m.processes != null ? nf(m.processes, 0) + ' processos' : '—') + '</b></div>' +
+        '</div>'
+      : '';
+
+    const topProcs = Array.isArray(m.top_processes) && m.top_processes.length
+      ? '<div class="panel" style="margin-top:20px"><header><h2>Principais processos em execução</h2><span class="muted" style="font-size:12px">Top 5 por uso de CPU</span></header>' +
+          '<div class="tw"><table class="t"><thead><tr><th>Serviço / Processo</th><th>CPU</th><th>Memória RAM</th></tr></thead><tbody>' +
+            m.top_processes.map((p) => '<tr><td class="first"><span class="mono" style="font-weight:700">' + esc(p.name) + '</span></td><td data-l="CPU" class="num">' + nf(p.cpu_pct, 1) + '%</td><td data-l="RAM" class="num">' + nf(p.mem_mb, 1) + ' MB</td></tr>').join('') +
+          '</tbody></table></div></div>'
+      : '';
+
     box.innerHTML =
-      (m.demo ? '<div class="alert alert-info">Dados de demonstração. As métricas reais serão exibidas quando a integração for ativada.</div>' : '') +
+      (m.demo ? '<div class="alert alert-info">Dados de demonstração. Conecte o agente ou integração do servidor para métricas ao vivo.</div>' : '') +
+      capacityAlert +
       '<div class="meters">' +
-        meter('Processador', m.cpu_pct == null ? '—' : nf(m.cpu_pct, 0) + '%', nf(server.vcpu, 0) + ' vCPU', m.cpu_pct) +
-        meter('Memória', ramPct == null ? '—' : nf(ramPct, 0) + '%', m.ram_total_mb ? nf(m.ram_used_mb / 1024, 1) + ' de ' + nf(m.ram_total_mb / 1024, 1) + ' GB' : '', ramPct) +
-        meter('Disco', diskPct == null ? '—' : nf(diskPct, 0) + '%', m.disk_used_gb != null ? nf(m.disk_used_gb, 1) + ' de ' + nf(diskTotal, 0) + ' GB' : '', diskPct) +
-        meter('Tráfego do mês', m.traffic_used_gb == null ? '—' : nf(m.traffic_used_gb, 1) + ' GB', quota ? 'de ' + nf(quota, 0) + ' GB incluídos' : '', trPct) +
+        meter('Processador', m.cpu_pct == null ? '—' : nf(m.cpu_pct, 0) + '%', nf(m.cpu_cores || server.vcpu, 0) + ' vCPU', m.cpu_pct) +
+        meter('Memória RAM', ramPct == null ? '—' : nf(ramPct, 0) + '%', ramTotalMb && m.ram_used_mb != null ? nf(m.ram_used_mb / 1024, 1) + ' de ' + nf(ramTotalMb / 1024, 1) + ' GB' : '', ramPct) +
+        meter('Disco SSD', diskPct == null ? '—' : nf(diskPct, 0) + '%', m.disk_used_gb != null ? nf(m.disk_used_gb, 1) + ' de ' + nf(diskTotal, 0) + ' GB' : '', diskPct) +
+        meter('Tráfego do mês', m.traffic_used_gb == null ? '—' : nf(m.traffic_used_gb, 2) + ' GB', quota > 0 ? 'de ' + nf(quota, 0) + ' GB incluídos' : 'Tráfego ilimitado', trPct) +
       '</div>' +
+      stripHtml +
       '<div class="charts"><div class="panel"><header><h2>Processador e memória (24 h)</h2></header><div class="body">' +
         chart(m.series, [{ k: 'cpu', n: 'Processador', c: '#11150f' }, { k: 'ram', n: 'Memória', c: '#5f8f0f', d: 1 }], { max: 100, unit: '%', label: 'Uso de processador e memória nas últimas 24 horas' }) +
       '</div></div><div class="panel"><header><h2>Rede (24 h)</h2></header><div class="body">' +
         chart(m.series, [{ k: 'net_in', n: 'Entrada', c: '#11150f' }, { k: 'net_out', n: 'Saída', c: '#5f8f0f', d: 1 }], { unit: 'Mbps', label: 'Tráfego de rede de entrada e saída nas últimas 24 horas' }) +
-      '</div></div></div>';
+      '</div></div></div>' +
+      topProcs;
+
+    const btnAlertUp = $('#btnAlertUpgrade');
+    if (btnAlertUp) btnAlertUp.addEventListener('click', openUpgrade);
   }
+
+  /* ----- Modal de Upgrade ----- */
+  const UPGRADE_PLANS = [
+    { key: 'starter', name: 'Cloud Starter', vcpu: 1, ram_gb: 2, disk_gb: 40, traffic_gb: 1000, mPrice: 'R$ 69/mês', yPrice: 'R$ 590/ano' },
+    { key: 'business', name: 'Cloud Business', vcpu: 2, ram_gb: 4, disk_gb: 100, traffic_gb: 2000, mPrice: 'R$ 119/mês', yPrice: 'R$ 999/ano' },
+    { key: 'enterprise', name: 'Cloud Enterprise', vcpu: 4, ram_gb: 8, disk_gb: 250, traffic_gb: 5000, mPrice: 'R$ 229/mês', yPrice: 'R$ 1.890/ano' },
+    { key: 'scale', name: 'Cloud Scale / Dedicado', vcpu: 8, ram_gb: 16, disk_gb: 500, traffic_gb: 0, mPrice: 'Sob consulta', yPrice: 'Sob consulta' }
+  ];
+  let upCycle = 'monthly';
+  let selectedPlanKey = 'enterprise';
+
+  function refreshWppUpgradeLink() {
+    let targetTxt = '';
+    if (upCycle === 'custom') {
+      targetTxt = 'Personalizado (' + ($('#uVcpu').value || server.vcpu) + ' vCPU / ' + ($('#uRam').value || server.ram_gb) + ' GB RAM / ' + ($('#uDisk').value || server.disk_gb) + ' GB SSD)';
+    } else {
+      const p = UPGRADE_PLANS.find((x) => x.key === selectedPlanKey) || UPGRADE_PLANS[2];
+      targetTxt = p.name + ' (' + p.vcpu + ' vCPU / ' + p.ram_gb + ' GB RAM / ' + p.disk_gb + ' GB SSD) - ciclo ' + (upCycle === 'yearly' ? 'Anual' : 'Mensal');
+    }
+    const msg = 'Olá, Branapi! Gostaria de fazer UPGRADE no servidor "' + server.name + '" (plano atual: ' + server.plan_name + ') para: ' + targetTxt + '.';
+    $('#upWpp').href = whatsapp(msg);
+  }
+
+  function renderUpgradePlans() {
+    const isCustom = upCycle === 'custom';
+    $('#upPresetWrap').hidden = isCustom;
+    $('#upCustomWrap').hidden = !isCustom;
+    $$('[data-cycle]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cycle === upCycle)));
+
+    if (!isCustom) {
+      $('#upGrid').innerHTML = UPGRADE_PLANS.map((p) => {
+        const isCurrent = p.name.toLowerCase() === (server.plan_name || '').toLowerCase() || (p.vcpu === server.vcpu && p.ram_gb === Number(server.ram_gb));
+        const selected = p.key === selectedPlanKey;
+        const price = upCycle === 'yearly' ? p.yPrice : p.mPrice;
+        return '<button type="button" class="upgrade-card' + (selected ? ' selected' : '') + '" data-plan="' + esc(p.key) + '">' +
+          '<div class="u-top"><b>' + esc(p.name) + '</b>' + (isCurrent ? '<span class="badge b-off">Atual</span>' : (p.vcpu > server.vcpu ? '<span class="badge b-ok">Upgrade</span>' : '')) + '</div>' +
+          '<div class="u-price num">' + esc(price) + '</div>' +
+          '<div class="u-specs num">' + p.vcpu + ' vCPU · ' + p.ram_gb + ' GB RAM · ' + p.disk_gb + ' GB SSD · ' + (p.traffic_gb > 0 ? nf(p.traffic_gb, 0) + ' GB' : 'Tráfego ilimitado') + '</div>' +
+        '</button>';
+      }).join('');
+      $$('[data-plan]').forEach((btn) => btn.addEventListener('click', () => {
+        selectedPlanKey = btn.dataset.plan;
+        renderUpgradePlans();
+        refreshWppUpgradeLink();
+      }));
+    }
+    refreshWppUpgradeLink();
+  }
+
+  function openUpgrade() {
+    $('#mUp').innerHTML = '';
+    const m = lastMetrics;
+    const usageSnap = m
+      ? ' · Consumo atual: CPU ' + (m.cpu_pct != null ? nf(m.cpu_pct, 0) + '%' : '—') +
+        ', RAM ' + (m.ram_used_mb != null ? nf(m.ram_used_mb / 1024, 1) + ' GB' : '—') +
+        ', Disco ' + (m.disk_used_gb != null ? nf(m.disk_used_gb, 1) + ' GB' : '—')
+      : '';
+    $('#upCurBox').innerHTML = '<b>Plano atual:</b> ' + esc(server.plan_name) + ' (' + nf(server.vcpu, 0) + ' vCPU · ' + nf(server.ram_gb) + ' GB RAM · ' + nf(server.disk_gb, 0) + ' GB SSD)' + esc(usageSnap);
+
+    // Pré-seleciona automaticamente o próximo plano superior ao atual
+    if (/starter/i.test(server.plan_name) || server.vcpu <= 1) selectedPlanKey = 'business';
+    else if (/business/i.test(server.plan_name) || server.vcpu <= 2) selectedPlanKey = 'enterprise';
+    else selectedPlanKey = 'scale';
+
+    upCycle = 'monthly';
+    $('#uVcpu').value = Math.max(2, Number(server.vcpu) * 2);
+    $('#uRam').value = Math.max(4, Number(server.ram_gb) * 2);
+    $('#uDisk').value = Math.max(80, Number(server.disk_gb) * 2);
+    $('#uTraffic').value = server.traffic_gb > 0 ? Number(server.traffic_gb) * 2 : 0;
+    $('#uNotes').value = '';
+    $('#upSubmit').disabled = false;
+    $('#upSubmit').textContent = 'Solicitar Upgrade';
+
+    renderUpgradePlans();
+    $('#dUp').showModal();
+  }
+
+  $$('[data-cycle]').forEach((b) => b.addEventListener('click', () => {
+    upCycle = b.dataset.cycle;
+    renderUpgradePlans();
+  }));
+  ['#uVcpu', '#uRam', '#uDisk', '#uTraffic'].forEach((sel) => {
+    const el = $(sel);
+    if (el) el.addEventListener('input', refreshWppUpgradeLink);
+  });
+  $('#upClose').addEventListener('click', () => $('#dUp').close());
+  $('#upCancel').addEventListener('click', () => $('#dUp').close());
+  $('#btnUpgrade').addEventListener('click', openUpgrade);
+  $('#btnUpgradeCard').addEventListener('click', openUpgrade);
+  $('#btnUpgradeUsage').addEventListener('click', openUpgrade);
+
+  $('#fUp').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('#mUp').innerHTML = '';
+    const btn = $('#upSubmit');
+    let payload;
+    if (upCycle === 'custom') {
+      const vcpu = Number($('#uVcpu').value);
+      const ram = Number(String($('#uRam').value).replace(',', '.'));
+      const disk = Number($('#uDisk').value);
+      const traffic = Number($('#uTraffic').value || 0);
+      if (!isFinite(vcpu) || vcpu < 1 || !isFinite(ram) || ram < 1 || !isFinite(disk) || disk < 10) {
+        $('#mUp').innerHTML = '<div class="alert alert-bad">Informe valores válidos para vCPU, RAM e Disco.</div>';
+        return;
+      }
+      payload = {
+        action: 'request_upgrade',
+        server_id: id,
+        target_plan: 'Upgrade Personalizado',
+        billing_cycle: 'custom',
+        desired_vcpu: vcpu,
+        desired_ram_gb: ram,
+        desired_disk_gb: disk,
+        desired_traffic_gb: traffic,
+        notes: $('#uNotes').value.trim()
+      };
+    } else {
+      const p = UPGRADE_PLANS.find((x) => x.key === selectedPlanKey) || UPGRADE_PLANS[2];
+      payload = {
+        action: 'request_upgrade',
+        server_id: id,
+        target_plan: p.name,
+        billing_cycle: upCycle,
+        desired_vcpu: p.vcpu,
+        desired_ram_gb: p.ram_gb,
+        desired_disk_gb: p.disk_gb,
+        desired_traffic_gb: p.traffic_gb,
+        notes: $('#uNotes').value.trim()
+      };
+    }
+
+    btn.disabled = true; btn.textContent = 'Enviando...';
+    try {
+      await invoke('cloud-server', payload);
+      $('#mUp').innerHTML = '<div class="alert alert-ok">Solicitação de upgrade enviada com prioridade! Nossa equipe já recebeu seu pedido. <a class="link" href="/cloud/suporte/">Acompanhar no suporte</a></div>';
+      toast('Solicitação de upgrade enviada!');
+      events();
+      btn.textContent = 'Solicitado';
+    } catch (err) {
+      $('#mUp').innerHTML = '<div class="alert alert-bad">' + esc(err.message) + '</div>';
+      btn.disabled = false; btn.textContent = 'Solicitar Upgrade';
+    }
+  });
 
   async function events() {
     try {
       const ev = await rest('cloud_events?select=action,actor,detail,created_at&server_id=eq.' + id + '&order=created_at.desc&limit=15');
-      $('#ev').innerHTML = ev.length ? '<ul class="timeline">' + ev.map((e) => '<li><span>' + esc(EVENTS[e.action] || 'Atualização no servidor') + '</span><span class="muted num">' + fmtDateTime(e.created_at) + '</span></li>').join('') + '</ul>' : '<p class="muted">Nenhuma atividade registrada ainda.</p>';
+      $('#ev').innerHTML = ev.length ? '<ul class="timeline">' + ev.map((e) => '<li><span>' + esc(EVENTS[e.action] || 'Atualização no servidor') + (e.detail && e.action === 'upgrade_requested' ? ' · ' + esc(e.detail) : '') + '</span><span class="muted num">' + fmtDateTime(e.created_at) + '</span></li>').join('') + '</ul>' : '<p class="muted">Nenhuma atividade registrada ainda.</p>';
     } catch (e) { $('#ev').innerHTML = '<p class="muted">Não foi possível carregar a atividade.</p>'; }
   }
 
@@ -181,7 +433,7 @@
   $('#rm').addEventListener('click', () => { usage(); events(); });
 
   usage(); events();
-  setInterval(() => { if (!document.hidden) usage(); }, 60000);
+  setInterval(() => { if (!document.hidden) usage(); }, 30000);
 })();
 </script>
 </body></html>

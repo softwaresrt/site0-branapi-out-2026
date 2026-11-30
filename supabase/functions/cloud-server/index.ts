@@ -1,9 +1,35 @@
-// CLIENTE: métricas e energia do próprio servidor.
-// POST { action: "metrics" | "power", server_id, power?: "start"|"stop"|"reboot" }
+// CLIENTE: métricas reais (Agente VPS / Provedor oculto), energia e upgrade.
+// POST { action: "metrics" | "power" | "request_upgrade", server_id, ... }
 import { corsHeaders, fail, getCaller, json, serviceClient, userClient, UUID_RE } from "../_shared/common.ts";
-import { getMetrics, powerAction, providerConfigured, ProviderError } from "../_shared/provider.ts";
+import { getMetrics, getProviderPower, Metrics, powerAction, providerConfigured, providerHasRealApi, ProviderError, Sample } from "../_shared/provider.ts";
 
 const POWER_COOLDOWN_MS = 30_000;
+const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+const numOrNull = (v: unknown) => {
+  const n = Number(v);
+  return v !== null && v !== undefined && String(v).trim() !== "" && isFinite(n) ? n : null;
+};
+
+function downsample(rows: any[], maxPoints = 72): Sample[] {
+  if (!rows.length) return [];
+  const step = Math.max(1, Math.floor(rows.length / maxPoints));
+  const picked: any[] = [];
+  for (let i = 0; i < rows.length; i += step) picked.push(rows[i]);
+  const last = rows[rows.length - 1];
+  if (picked[picked.length - 1] !== last) picked.push(last);
+  return picked.map((r) => {
+    const ramTotal = Number(r.ram_total_mb ?? 0);
+    const ramUsed = Number(r.ram_used_mb ?? 0);
+    const ramPct = ramTotal > 0 ? Math.min(100, Math.max(0, Math.round((ramUsed / ramTotal) * 100))) : 0;
+    return {
+      t: new Date(r.collected_at).getTime(),
+      cpu: Math.min(100, Math.max(0, Number(r.cpu_pct ?? 0))),
+      ram: ramPct,
+      net_in: Math.max(0, Number(r.net_in_mbps ?? 0)),
+      net_out: Math.max(0, Number(r.net_out_mbps ?? 0)),
+    };
+  });
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
@@ -17,26 +43,91 @@ Deno.serve(async (req) => {
   const serverId = String(body.server_id ?? "");
   if (!UUID_RE.test(serverId)) return fail(req, 400, "Servidor inválido.");
 
-  // Quem decide se o servidor é do usuário é a RLS (cliente le proprios servidores).
+  // Quem decide se o servidor é do usuário é a RLS (cliente lê próprios servidores).
   const { data: server } = await userClient(req)
-    .from("cloud_servers").select("id,user_id,status,expires_at").eq("id", serverId).maybeSingle();
+    .from("cloud_servers")
+    .select("id,user_id,name,plan_name,vcpu,ram_gb,disk_gb,traffic_gb,status,expires_at")
+    .eq("id", serverId)
+    .maybeSingle();
   if (!server || server.user_id !== user.id) return fail(req, 404, "Servidor não encontrado.");
 
   const admin = serviceClient();
   const { data: backend } = await admin
-    .from("cloud_server_backend").select("provider_ref").eq("server_id", serverId).maybeSingle();
+    .from("cloud_server_backend")
+    .select("provider_ref")
+    .eq("server_id", serverId)
+    .maybeSingle();
 
   const expired = new Date(server.expires_at).getTime() < Date.now() || server.status === "expired";
+  const powerCapable = !!backend?.provider_ref && backend.provider_ref !== "manual" && providerHasRealApi();
 
   if (body.action === "metrics") {
-    if (!backend || !providerConfigured()) return json(req, { ok: true, available: false, reason: "pending" });
-    if (server.status === "provisioning") return json(req, { ok: true, available: false, reason: "provisioning" });
+    if (server.status === "provisioning") {
+      return json(req, { ok: true, available: false, reason: "provisioning", power_capable: false });
+    }
+
+    // 1. Tenta primeiro métricas reais coletadas pelo Agente Branapi dentro da VPS
+    const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const { data: rows, error: metricsErr } = await admin
+      .from("cloud_server_metrics")
+      .select("collected_at,power,uptime_s,cpu_pct,cpu_cores,load_1m,load_5m,load_15m,ram_used_mb,ram_total_mb,swap_used_mb,swap_total_mb,disk_used_gb,disk_total_gb,net_in_mbps,net_out_mbps,traffic_month_gb,processes,top_processes")
+      .eq("server_id", serverId)
+      .gte("collected_at", since24h)
+      .order("collected_at", { ascending: true })
+      .limit(3500);
+
+    if (!metricsErr && rows && rows.length > 0) {
+      const latest = rows[rows.length - 1];
+      const ageMs = Date.now() - new Date(latest.collected_at).getTime();
+      const online = ageMs < 3 * 60_000;
+      const power: Metrics["power"] = online
+        ? "running"
+        : powerCapable
+        ? await getProviderPower(backend!.provider_ref)
+        : "unknown";
+
+      const metrics: Metrics = {
+        power,
+        power_capable: powerCapable,
+        source: "agent",
+        online,
+        stale: !online,
+        collected_at: latest.collected_at,
+        uptime_s: latest.uptime_s != null ? Number(latest.uptime_s) : null,
+        cpu_pct: latest.cpu_pct != null ? Number(latest.cpu_pct) : null,
+        cpu_cores: latest.cpu_cores != null ? Number(latest.cpu_cores) : null,
+        load_1m: latest.load_1m != null ? Number(latest.load_1m) : null,
+        load_5m: latest.load_5m != null ? Number(latest.load_5m) : null,
+        load_15m: latest.load_15m != null ? Number(latest.load_15m) : null,
+        ram_used_mb: latest.ram_used_mb != null ? Number(latest.ram_used_mb) : null,
+        ram_total_mb: latest.ram_total_mb != null ? Number(latest.ram_total_mb) : null,
+        swap_used_mb: latest.swap_used_mb != null ? Number(latest.swap_used_mb) : null,
+        swap_total_mb: latest.swap_total_mb != null ? Number(latest.swap_total_mb) : null,
+        disk_used_gb: latest.disk_used_gb != null ? Number(latest.disk_used_gb) : null,
+        disk_total_gb: latest.disk_total_gb != null ? Number(latest.disk_total_gb) : null,
+        traffic_used_gb: latest.traffic_month_gb != null ? Number(latest.traffic_month_gb) : null,
+        net_in_mbps: latest.net_in_mbps != null ? Number(latest.net_in_mbps) : null,
+        net_out_mbps: latest.net_out_mbps != null ? Number(latest.net_out_mbps) : null,
+        processes: latest.processes != null ? Number(latest.processes) : null,
+        top_processes: Array.isArray(latest.top_processes) ? latest.top_processes : [],
+        series: downsample(rows),
+      };
+      return json(req, { ok: true, available: true, metrics });
+    }
+
+    // 2. Fallback: API do provedor (ou modo demo se CLOUD_DEMO_METRICS=true)
+    if (!backend || !providerConfigured()) {
+      return json(req, { ok: true, available: false, reason: "pending", power_capable: false });
+    }
+    if (!powerCapable && providerHasRealApi()) {
+      return json(req, { ok: true, available: false, reason: "pending", power_capable: false });
+    }
     try {
       const m = await getMetrics(backend.provider_ref);
-      return json(req, { ok: true, available: true, metrics: m });
+      return json(req, { ok: true, available: true, metrics: { ...m, power_capable: powerCapable } });
     } catch (e) {
       console.error("provider metrics", e instanceof ProviderError ? e.message : e);
-      return json(req, { ok: true, available: false, reason: "unreachable" });
+      return json(req, { ok: true, available: false, reason: "unreachable", power_capable: powerCapable });
     }
   }
 
@@ -44,7 +135,9 @@ Deno.serve(async (req) => {
     const power = String(body.power ?? "");
     if (!["start", "stop", "reboot"].includes(power)) return fail(req, 400, "Ação inválida.");
     if (server.status !== "active" || expired) return fail(req, 403, "Este servidor não está ativo. Renove o plano para usar este comando.");
-    if (!backend || !providerConfigured()) return fail(req, 503, "Comandos indisponíveis no momento.");
+    if (!backend || !backend.provider_ref || backend.provider_ref === "manual" || !providerConfigured()) {
+      return fail(req, 503, "Comandos de energia remotos não estão habilitados neste servidor. Solicite pelo suporte.");
+    }
 
     const since = new Date(Date.now() - POWER_COOLDOWN_MS).toISOString();
     const { count } = await admin.from("cloud_events").select("id", { count: "exact", head: true })
@@ -59,6 +152,103 @@ Deno.serve(async (req) => {
     }
     await admin.from("cloud_events").insert({ server_id: serverId, user_id: user.id, actor: "client", action: `power_${power}` });
     return json(req, { ok: true });
+  }
+
+  if (body.action === "request_upgrade") {
+    const targetPlan = str(body.target_plan, 80);
+    if (!targetPlan) return fail(req, 400, "Escolha o plano ou a capacidade desejada.");
+    const cycle = ["monthly", "yearly", "custom"].includes(String(body.billing_cycle))
+      ? String(body.billing_cycle)
+      : "monthly";
+    const desiredVcpu = numOrNull(body.desired_vcpu);
+    const desiredRam = numOrNull(body.desired_ram_gb);
+    const desiredDisk = numOrNull(body.desired_disk_gb);
+    const desiredTraffic = numOrNull(body.desired_traffic_gb);
+    const notes = str(body.notes, 1000);
+
+    const cycleLabel = cycle === "yearly" ? "Anual" : cycle === "monthly" ? "Mensal" : "Personalizado";
+    const currentLine = `${server.plan_name} (${server.vcpu} vCPU · ${server.ram_gb} GB RAM · ${server.disk_gb} GB SSD · ${server.traffic_gb} GB tráfego)`;
+    const targetSpecs = [
+      desiredVcpu ? `${desiredVcpu} vCPU` : null,
+      desiredRam ? `${desiredRam} GB RAM` : null,
+      desiredDisk ? `${desiredDisk} GB SSD` : null,
+      desiredTraffic ? `${desiredTraffic} GB tráfego` : null,
+    ].filter(Boolean).join(" · ");
+
+    const msgLines = [
+      `Solicitação de Upgrade de Capacidade — ${server.name}`,
+      `Plano atual: ${currentLine}`,
+      `Plano / Upgrade solicitado: ${targetPlan}${targetSpecs ? ` (${targetSpecs})` : ""}`,
+      `Ciclo desejado: ${cycleLabel}`,
+      notes ? `Observações do cliente: ${notes}` : null,
+    ].filter(Boolean).join("\n");
+
+    // Se já houver chamado ativo, anexa nele para não esbarrar no limite de 1 chamado ativo; senão abre um novo.
+    const { data: activeTicket } = await admin
+      .from("cloud_tickets")
+      .select("id")
+      .eq("user_id", user.id)
+      .in("status", ["open", "in_progress"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    let ticketId = activeTicket?.id ?? null;
+    if (!ticketId) {
+      const { data: created, error: tErr } = await admin
+        .from("cloud_tickets")
+        .insert({
+          user_id: user.id,
+          server_id: serverId,
+          subject: `Upgrade de servidor: ${server.name} → ${targetPlan}`.slice(0, 200),
+          status: "open",
+          priority: "high",
+        })
+        .select("id")
+        .single();
+      if (tErr || !created) return fail(req, 500, "Não foi possível registrar a solicitação de upgrade.");
+      ticketId = created.id;
+    } else {
+      await admin
+        .from("cloud_tickets")
+        .update({ priority: "high", server_id: serverId })
+        .eq("id", ticketId);
+    }
+
+    const { error: mErr } = await admin.from("cloud_ticket_messages").insert({
+      ticket_id: ticketId,
+      sender_id: user.id,
+      sender_role: "client",
+      message: msgLines,
+    });
+    if (mErr) return fail(req, 500, "Não foi possível registrar a mensagem de upgrade.");
+
+    // Registra na tabela dedicada (se já tiver sido criada via SQL) e no histórico do servidor
+    const { error: upErr } = await admin.from("cloud_upgrade_requests").insert({
+      server_id: serverId,
+      user_id: user.id,
+      ticket_id: ticketId,
+      current_plan: server.plan_name,
+      target_plan: targetPlan,
+      billing_cycle: cycle,
+      desired_vcpu: desiredVcpu ? Math.round(desiredVcpu) : null,
+      desired_ram_gb: desiredRam,
+      desired_disk_gb: desiredDisk ? Math.round(desiredDisk) : null,
+      desired_traffic_gb: desiredTraffic ? Math.round(desiredTraffic) : null,
+      notes: notes || null,
+      status: "pending",
+    });
+    if (upErr) console.warn("cloud_upgrade_requests skipped:", upErr.message);
+
+    await admin.from("cloud_events").insert({
+      server_id: serverId,
+      user_id: user.id,
+      actor: "client",
+      action: "upgrade_requested",
+      detail: `${targetPlan}${targetSpecs ? ` (${targetSpecs})` : ""}`,
+    });
+
+    return json(req, { ok: true, ticket_id: ticketId });
   }
 
   return fail(req, 400, "Ação inválida.");

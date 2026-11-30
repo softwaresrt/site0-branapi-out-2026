@@ -7,11 +7,11 @@
 <meta name="theme-color" content="#ffffff">
 <title>Servidores | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=2">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=3">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=2"></script>
+<script src="/cloud/js/cloud.js?v=3"></script>
 <script>
 (async function () {
   const { esc, $, $$, rest, nf, fmtDate, daysLeft, situation, badge, whatsapp } = Cloud;
@@ -48,7 +48,7 @@
         '<div class="stat"><small>Vencidos ou suspensos</small><b class="num">' + k.off + '</b></div>' +
       '</div>' +
       '<div class="toolbar"><label class="sr" for="q" style="position:absolute;left:-9999px">Buscar servidor</label><input class="input" id="q" type="search" placeholder="Buscar por nome, plano ou região"></div>' +
-      '<div class="panel"><div class="tw"><table class="t"><thead><tr><th>Servidor</th><th>Situação</th><th>Configuração</th><th>Região</th><th>Vencimento</th></tr></thead><tbody id="rows"></tbody></table></div></div>';
+      '<div class="panel"><div class="tw"><table class="t"><thead><tr><th>Servidor</th><th>Situação</th><th>Configuração</th><th>Região</th><th>Vencimento</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>';
 
     const draw = (term) => {
       const t = (term || '').toLowerCase();
@@ -60,8 +60,9 @@
           '<td data-l="Situação">' + badge(s) + '</td>' +
           '<td data-l="Configuração" class="num">' + nf(s.vcpu, 0) + ' vCPU · ' + nf(s.ram_gb) + ' GB RAM · ' + nf(s.disk_gb, 0) + ' GB</td>' +
           '<td data-l="Região">' + esc(s.region_label) + '</td>' +
-          '<td data-l="Vencimento">' + fmtDate(s.expires_at) + '<small>' + (left < 0 ? 'há ' + Math.abs(left) + ' dias' : left === 0 ? 'hoje' : 'em ' + left + ' dias') + '</small></td></tr>';
-      }).join('') : '<tr><td colspan="5" class="muted">Nenhum servidor encontrado para essa busca.</td></tr>';
+          '<td data-l="Vencimento">' + fmtDate(s.expires_at) + '<small>' + (left < 0 ? 'há ' + Math.abs(left) + ' dias' : left === 0 ? 'hoje' : 'em ' + left + ' dias') + '</small></td>' +
+          '<td class="act"><a class="btn btn-sm btn-primary" href="/cloud/servidor/?id=' + esc(s.id) + '">Ver consumo / Upgrade</a></td></tr>';
+      }).join('') : '<tr><td colspan="6" class="muted">Nenhum servidor encontrado para essa busca.</td></tr>';
     };
     draw();
     $('#q').addEventListener('input', (e) => draw(e.target.value));
