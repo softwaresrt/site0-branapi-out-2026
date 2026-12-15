@@ -104,7 +104,7 @@
     if (supabaseConfig.url && supabaseConfig.anonKey) {
       try {
         const timestamp = Date.now();
-        const res = await fetch(`${supabaseConfig.url}/rest/v1/ready_solutions?select=*&status=eq.published&order=display_order.asc,created_at.desc&t=${timestamp}`, {
+        const res = await fetch(`${supabaseConfig.url}/rest/v1/ready_solutions?select=*&status=eq.published&order=display_order.asc,created_at.desc`, {
           cache: 'no-store',
           headers: {
             'apikey': supabaseConfig.anonKey,

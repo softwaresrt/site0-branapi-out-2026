@@ -7,3 +7,6 @@ verify_jwt = false
 
 [functions.cloud-telemetry]
 verify_jwt = false
+
+[functions.gestao-usuarios]
+verify_jwt = false

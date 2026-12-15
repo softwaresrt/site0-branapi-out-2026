@@ -25,6 +25,9 @@
     upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>',
     download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
     print: '<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/>',
+    lock: '<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     funnel: '<path d="M3 4h18l-7 8v6l-4 2v-8z"/>',
@@ -218,8 +221,8 @@
       a0 += frac * Math.PI * 2;
     });
     g += '<text x="80" y="78" text-anchor="middle" style="font-size:22px;font-weight:800;fill:var(--ink)">' + esc(center[0]) + '</text><text x="80" y="96" text-anchor="middle" style="font-size:11px">' + esc(center[1]) + '</text>';
-    return '<div class="donut-wrap"><svg class="chart" viewBox="0 0 160 160" style="width:160px;height:160px;flex:none">' + g + '</svg><div class="donut-legend">' +
-      items.map((it) => '<div><i style="background:' + it.color + '"></i>' + esc(it.label) + '<b class="num">' + esc(it.display != null ? it.display : it.value) + '</b></div>').join('') + '</div></div>';
+    return '<div class="donut-wrap"><svg class="chart" viewBox="0 0 160 160" style="width:140px;height:140px;flex:none">' + g + '</svg><div class="donut-legend">' +
+      items.map((it) => '<div><i style="background:' + it.color + '"></i><span>' + esc(it.label) + '</span><b class="num">' + esc(it.display != null ? it.display : it.value) + '</b></div>').join('') + '</div></div>';
   }
 
   window.UI = { icon, esc, $, $$, money, moneyShort, pct, MES, MES_LONGO, pd, date, iso, today, addMonths, round2, sum, initials, num, toast, modal, confirmBox, field, formData, required, bindTips, barChart, donut };

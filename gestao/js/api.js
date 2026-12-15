@@ -79,7 +79,7 @@
     async login(email, password) {
       const d = await authReq('token?grant_type=password', { email, password });
       save(pack(d));
-      const ok = await api.rpc('is_gestao_admin', {}).catch(() => false);
+      const ok = await api.rpc('gestao_tem_acesso', {}).catch(() => false);
       if (ok !== true) { clear(); throw new Error('Este usuário não tem acesso à gestão Branapi.'); }
       return load();
     },
@@ -87,6 +87,13 @@
       await authReq('recover', { email, redirect_to: location.origin + '/gestao/' });
     },
     logout() { clear(); },
+    async fn(name, body) {
+      const h = await headers({ 'Content-Type': 'application/json' });
+      const res = await fetch(URL_ + '/functions/v1/' + name, { method: 'POST', headers: h, body: JSON.stringify(body || {}) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.ok === false) throw new Error(friendly(d.error || d.message || res.statusText));
+      return d;
+    },
     rpc(fn, args) { return rest('rpc/' + fn, { method: 'POST', body: args || {} }); },
     list(table, query) { return rest(table + '?' + (query || 'select=*')); },
     insert(table, row) { return rest(table, { method: 'POST', body: row }).then((r) => (Array.isArray(r) ? r[0] : r)); },

@@ -19,21 +19,30 @@
 
   /* ======================= estado ======================= */
   const S = { cli: [], dev: [], prj: [], eq: [], lan: [], os: [], osi: [], arq: [], op: [], loaded: false };
+  const ME = { admin: false, perms: new Set(), nome: '' };
+  const can = (k) => ME.admin || ME.perms.has(k);
+  const PERM_LABEL = { dashboard: 'Visão geral', crm: 'CRM', projetos: 'Projetos', clientes: 'Clientes', devs: 'Desenvolvedores', os: 'Ordens de serviço', financeiro: 'Financeiro', usuarios: 'Usuários e permissões' };
+  async function loadMe() {
+    const r = await api.rpc('gestao_minhas_permissoes', {});
+    ME.admin = !!(r && r.admin); ME.perms = new Set((r && r.permissoes) || []); ME.nome = (r && r.nome) || '';
+  }
   const ui = JSON.parse(localStorage.getItem('branapi_gestao_ui') || '{}');
   const saveUi = () => localStorage.setItem('branapi_gestao_ui', JSON.stringify(ui));
   if (!ui.year) ui.year = String(new Date().getFullYear());
 
   async function loadAll() {
+    const any = (...ks) => ks.some(can);
+    const L = (ok, t, q) => (ok ? api.list(t, q) : Promise.resolve([]));
     const [cli, dev, prj, eq, lan, os, osi, arq, op] = await Promise.all([
-      api.list('gestao_clientes', 'select=*&order=nome.asc'),
-      api.list('gestao_desenvolvedores', 'select=*&order=nome.asc'),
-      api.list('gestao_projetos', 'select=*&order=data_inicio.desc.nullsfirst,created_at.desc'),
-      api.list('gestao_projeto_devs', 'select=*&order=data_inicio.asc.nullslast'),
-      api.list('gestao_lancamentos', 'select=*&order=vencimento.asc,parcela_num.asc.nullsfirst'),
-      api.list('gestao_ordens_servico', 'select=*&order=numero.desc'),
-      api.list('gestao_os_itens', 'select=*&order=ordem.asc'),
-      api.list('gestao_arquivos', 'select=*&order=created_at.desc'),
-      api.list('gestao_oportunidades', 'select=*&order=updated_at.desc').catch(() => []),
+      L(any('dashboard', 'crm', 'projetos', 'clientes', 'os', 'financeiro'), 'gestao_clientes', 'select=*&order=nome.asc'),
+      L(any('dashboard', 'projetos', 'devs', 'os', 'financeiro'), 'gestao_desenvolvedores', 'select=*&order=nome.asc'),
+      L(any('dashboard', 'crm', 'projetos', 'clientes', 'devs', 'os', 'financeiro'), 'gestao_projetos', 'select=*&order=data_inicio.desc.nullsfirst,created_at.desc'),
+      L(any('dashboard', 'projetos', 'devs', 'os'), 'gestao_projeto_devs', 'select=*&order=data_inicio.asc.nullslast'),
+      L(any('dashboard', 'projetos', 'clientes', 'os', 'financeiro'), 'gestao_lancamentos', 'select=*&order=vencimento.asc,parcela_num.asc.nullsfirst'),
+      L(any('projetos', 'os'), 'gestao_ordens_servico', 'select=*&order=numero.desc'),
+      L(any('projetos', 'os'), 'gestao_os_itens', 'select=*&order=ordem.asc'),
+      L(any('projetos'), 'gestao_arquivos', 'select=*&order=created_at.desc'),
+      L(any('crm', 'projetos'), 'gestao_oportunidades', 'select=*&order=updated_at.desc'),
     ]);
     Object.assign(S, { cli, dev, prj, eq, lan, os, osi, arq, op, loaded: true });
   }
@@ -65,14 +74,16 @@
   /* ======================= casca ======================= */
   const NAV = [
     ['dashboard', 'Visão geral', 'home'], ['crm', 'CRM', 'funnel'], ['projetos', 'Projetos', 'folder'], ['clientes', 'Clientes', 'users'],
-    ['devs', 'Desenvolvedores', 'code'], ['os', 'Ordens de serviço', 'file'], ['financeiro', 'Financeiro', 'wallet'],
+    ['devs', 'Desenvolvedores', 'code'], ['os', 'Ordens de serviço', 'file'], ['financeiro', 'Financeiro', 'wallet'], ['usuarios', 'Usuários', 'lock'],
   ];
+  const ROUTE_PERM = { projeto: 'projetos', cliente: 'clientes' };
+  const firstAllowed = () => (NAV.find(([k]) => can(k)) || [])[0];
   function shell() {
     const s = api.session();
     document.body.innerHTML = '<div class="shell"><aside class="side" id="side">' +
       '<div class="brand"><span class="brand-mark">B</span><span>Branapi<small>Gestão de projetos</small></span></div>' +
       '<nav class="nav" id="nav"></nav>' +
-      '<div class="side-foot"><span class="avatar">' + esc(initials(s && s.user.email)) + '</span><div class="who"><b>' + esc(s && s.user.email) + '</b><span class="small muted">Administrador</span></div>' +
+      '<div class="side-foot"><span class="avatar">' + esc(initials(s && s.user.email)) + '</span><div class="who"><b>' + esc(s && s.user.email) + '</b><span class="small muted">' + (ME.admin ? 'Administrador total' : esc(ME.nome || 'Acesso por permissão')) + '</span></div>' +
       '<button class="btn btn-ghost btn-icon" id="logout" title="Sair" aria-label="Sair">' + icon('out') + '</button></div></aside>' +
       '<div class="main"><header class="top"><button class="btn btn-ghost btn-icon menu" id="menuBtn" aria-label="Menu">' + icon('menu') + '</button><h1 id="title"></h1><div class="spacer"></div><div id="topActions" class="row" style="gap:8px"></div></header>' +
       '<main class="content" id="view"><div class="loading"><span class="spin"></span>Carregando…</div></main></div></div>';
@@ -81,7 +92,7 @@
   }
   function setNav(cur) {
     const counts = { crm: S.op.filter((o) => !['ganho', 'perdido'].includes(o.etapa)).length, projetos: S.prj.filter((p) => p.status === 'em_andamento').length, financeiro: S.lan.filter((l) => l.tipo === 'receita' && lstatus(l) === 'atrasado').length };
-    $('#nav').innerHTML = NAV.map(([k, l, ic]) => '<a href="#/' + k + '" class="' + (cur === k ? 'on' : '') + '">' + icon(ic) + l + (counts[k] ? '<span class="count"' + (k === 'financeiro' ? ' title="parcelas em atraso"' : k === 'crm' ? ' title="oportunidades abertas"' : ' title="em andamento"') + '>' + counts[k] + '</span>' : '') + '</a>').join('');
+    $('#nav').innerHTML = NAV.filter(([k]) => can(k)).map(([k, l, ic]) => '<a href="#/' + k + '" class="' + (cur === k ? 'on' : '') + '">' + icon(ic) + l + (counts[k] ? '<span class="count"' + (k === 'financeiro' ? ' title="parcelas em atraso"' : k === 'crm' ? ' title="oportunidades abertas"' : ' title="em andamento"') + '>' + counts[k] + '</span>' : '') + '</a>').join('');
     $('#side').classList.remove('open');
   }
   function page(title, actions, html) {
@@ -103,8 +114,15 @@
   function render() {
     if (!S.loaded) return;
     const parts = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
-    const r = parts[0], id = parts[1];
-    setNav(r === 'projeto' ? 'projetos' : r === 'cliente' ? 'clientes' : r);
+    let r = parts[0]; const id = parts[1];
+    const need = ROUTE_PERM[r] || r;
+    if (!can(need)) {
+      const f = firstAllowed();
+      if (!f) return page('Sem acesso', '', '<div class="alert alert-bad">Seu usuário não tem nenhum menu liberado. Fale com o administrador.</div>');
+      if (location.hash !== '#/' + f) { location.hash = '#/' + f; return; }
+      r = f;
+    }
+    setNav(ROUTE_PERM[r] || r);
     window.scrollTo(0, 0);
     try {
       if (r === 'projetos') return pgProjetos();
@@ -116,6 +134,7 @@
       if (r === 'os') return pgOs();
       if (r === 'financeiro') return pgFinanceiro();
       if (r === 'crm') return pgCrm();
+      if (r === 'usuarios') return pgUsuarios();
       return pgDashboard();
     } catch (e) { console.error(e); page('Erro', '', '<div class="alert alert-bad">' + esc(e.message) + '</div>'); }
   }
@@ -126,7 +145,7 @@
     const Y = ui.year;
     const rec = S.lan.filter((l) => l.tipo === 'receita' && l.status !== 'cancelado');
     const recebido = sum(rec.filter((l) => l.status === 'pago' && inYear(l.data_pagamento || l.vencimento)), (l) => l.valor);
-    const pend = rec.filter((l) => l.status === 'pendente');
+    const pend = rec.filter((l) => l.status === 'pendente' && inYear(l.vencimento));
     const aReceber = sum(pend, (l) => l.valor);
     const atr = pend.filter((l) => lstatus(l) === 'atrasado');
     const prjY = S.prj.filter((p) => p.status !== 'encerrado' && inYear(prjYear(p)));
@@ -159,11 +178,11 @@
     const prox = pend.filter((l) => lstatus(l) === 'pendente').slice(0, 7);
     const lancItem = (l) => { const d = pd(l.vencimento); const bad = lstatus(l) === 'atrasado'; const p = projeto(l.projeto_id); return '<div class="list-item"><span class="date-chip' + (bad ? ' bad' : '') + '"><b>' + d.getDate() + '</b><span>' + MES[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? '/' + String(d.getFullYear()).slice(2) : '') + '</span></span><div class="grow"><b>' + esc(l.descricao) + '</b><span class="small muted">' + esc(cliente(l.cliente_id).nome || p.nome || '') + '</span></div><b class="num">' + money(l.valor) + '</b></div>'; };
 
-    page('Visão geral', yearSelect('yearSel') + '<a class="btn btn-primary" href="#/projetos" data-new="1">' + icon('plus') + 'Novo projeto</a>',
+    page('Visão geral', yearSelect('yearSel') + (can('projetos') ? '<a class="btn btn-primary" href="#/projetos" data-new="1">' + icon('plus') + 'Novo projeto</a>' : ''),
       '<div class="stack">' +
       '<div class="kpis">' +
       kpi('Recebido ' + (Y === 'todos' ? '(total)' : 'em ' + Y), money(recebido), rec.filter((l) => l.status === 'pago' && inYear(l.data_pagamento || l.vencimento)).length + ' pagamentos confirmados', 'trend', 'dark') +
-      kpi('A receber', money(aReceber), pend.length + ' parcelas pendentes', 'clock') +
+      kpi('A receber', money(aReceber), pend.length + ' parcelas pendentes' + (Y === 'todos' ? '' : ' em ' + Y), 'clock') +
       kpi('Em atraso', money(sum(atr, (l) => l.valor)), atr.length ? atr.length + ' parcela(s) vencida(s)' : 'Nenhuma parcela vencida', 'alert', atr.length ? '' : '') +
       kpi('Contratado ' + (Y === 'todos' ? '(total)' : 'em ' + Y), money(contratado), prjY.length + ' projetos/escopos', 'layers') +
       kpi('Margem bruta', money(margem - despY), (margemBase ? pct((margem / margemBase) * 100) + ' sobre ' + comCusto.length + ' projetos com custo' : 'Informe o custo dos projetos'), 'pct', 'lime') +
@@ -180,7 +199,7 @@
       '</div>');
     $('#yearSel').onchange = (e) => { ui.year = e.target.value; saveUi(); render(); };
     $$('[data-tab]').forEach((a) => a.addEventListener('click', () => { ui.prjTab = a.dataset.tab; saveUi(); }));
-    const nb = $('[data-new]'); nb.addEventListener('click', (e) => { e.preventDefault(); formProjeto(); });
+    const nb = $('[data-new]'); if (nb) nb.addEventListener('click', (e) => { e.preventDefault(); formProjeto(); });
     bindRowLinks();
   }
   function kpi(lbl, val, foot, ic, cls) {
@@ -193,16 +212,17 @@
     const rows = list.map((p) => {
       const f = prjFin(p); const c = cliente(p.cliente_id); const pai = p.projeto_pai_id ? projeto(p.projeto_pai_id) : null;
       const team = S.eq.filter((e) => e.projeto_id === p.id && e.ativo).map((e) => dev(e.desenvolvedor_id).nome).filter(Boolean);
-      return '<tr class="click" data-href="#/projeto/' + p.id + '"><td><div class="cell-main">' + esc(p.nome) + '</div><div class="cell-sub">' + esc(c.nome || '—') + (pai ? ' · ' + esc(pai.nome) : '') + '</div></td>' +
-        '<td><span class="tag">' + esc(PTIPO[p.tipo] || p.tipo) + '</span></td><td>' + badge(PST, p.status) + '</td>' +
-        (compact ? '<td class="cell-sub">' + (team.length ? esc(team.join(', ')) : '—') + '</td>' : '<td class="num">' + date(p.data_inicio) + '</td>') +
+      return '<tr class="click" data-href="#/projeto/' + p.id + '"><td class="col-main"><div class="cell-main">' + esc(p.nome) + '</div><div class="cell-sub">' + esc(c.nome || '—') + (pai ? ' · ' + esc(pai.nome) : '') + '</div>' +
+        '<div class="cell-meta"><span class="tag">' + esc(PTIPO[p.tipo] || p.tipo) + '</span>' + (p.data_inicio ? '<span class="cell-sub num">desde ' + date(p.data_inicio) + '</span>' : '') + '</div></td>' +
+        '<td>' + badge(PST, p.status) + '</td>' +
+        (compact ? '<td class="cell-sub">' + (team.length ? esc(team.join(', ')) : '—') + '</td>' : '') +
         '<td class="r num"><b>' + money(f.valor) + '</b>' + (p.valor_mensal ? '<div class="cell-sub">' + money(p.valor_mensal) + '/mês</div>' : '') + '</td>' +
-        '<td style="min-width:150px"><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="progress" style="flex:1"><i style="width:' + f.prog + '%"></i></div><span class="small num muted">' + Math.round(f.prog) + '%</span></div><div class="cell-sub num">' + money(f.recebido) + '</div></td>' +
-        '<td class="r num">' + (f.aReceber ? money(f.aReceber) : '<span class="faint">—</span>') + (f.atraso ? '<div><span class="badge b-bad">' + money(f.atraso) + ' atrasado</span></div>' : '') + '</td>' +
+        '<td><div class="progress" title="' + Math.round(f.prog) + '% recebido"><i style="width:' + f.prog + '%"></i></div><div class="cell-sub num">' + money(f.recebido) + ' · ' + Math.round(f.prog) + '%</div></td>' +
+        '<td class="r num">' + (f.aReceber ? money(f.aReceber) : '<span class="faint">—</span>') + (f.atraso ? '<div class="cell-sub bad-txt">' + money(f.atraso) + ' em atraso</div>' : '') + '</td>' +
         (compact ? '' : '<td class="r num">' + (f.margem != null ? money(f.margem) + '<div class="cell-sub">' + pct(f.margemPct) + '</div>' : '<span class="faint">sem custo</span>') + '</td>' +
-        '<td class="actions"><button class="btn btn-ghost btn-icon" data-edit-prj="' + p.id + '" title="Editar">' + icon('edit') + '</button><button class="btn btn-ghost btn-icon" data-del-prj="' + p.id + '" title="Excluir">' + icon('trash') + '</button></td>') + '</tr>';
+        '<td class="actions">' + (can('projetos') ? '<button class="btn btn-ghost btn-icon" data-edit-prj="' + p.id + '" title="Editar">' + icon('edit') + '</button><button class="btn btn-ghost btn-icon" data-del-prj="' + p.id + '" title="Excluir">' + icon('trash') + '</button>' : '') + '</td>') + '</tr>';
     }).join('');
-    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Projeto</th><th>Tipo</th><th>Status</th><th>' + (compact ? 'Equipe' : 'Início') + '</th><th class="r">Valor</th><th>Recebido</th><th class="r">A receber</th>' + (compact ? '' : '<th class="r">Margem</th><th></th>') + '</tr></thead><tbody>' + (rows || emptyRow(9, 'Nenhum projeto encontrado.')) + '</tbody></table></div>';
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Projeto</th><th>Status</th>' + (compact ? '<th>Equipe</th>' : '') + '<th class="r">Valor</th><th>Recebido</th><th class="r">A receber</th>' + (compact ? '' : '<th class="r">Margem</th><th></th>') + '</tr></thead><tbody>' + (rows || emptyRow(8, 'Nenhum projeto encontrado.')) + '</tbody></table></div>';
   }
   function bindPrjActions() {
     $$('[data-edit-prj]').forEach((b) => (b.onclick = () => formProjeto(projeto(b.dataset.editPrj))));
@@ -214,27 +234,30 @@
     const tab = ui.prjTab || 'todos';
     const f = ui.prjF || (ui.prjF = { q: '', cli: '', tipo: '', ano: '' });
     let list = S.prj.slice();
-    if (tab !== 'todos') list = list.filter((p) => p.status === tab);
     if (f.cli) list = list.filter((p) => p.cliente_id === f.cli);
     if (f.tipo) list = list.filter((p) => p.tipo === f.tipo);
     if (f.ano) list = list.filter((p) => prjYear(p) === f.ano);
     if (f.q) { const q = f.q.toLowerCase(); list = list.filter((p) => (p.nome + ' ' + (cliente(p.cliente_id).nome || '') + ' ' + (p.descricao || '')).toLowerCase().includes(q)); }
-    const cnt = (k) => (k === 'todos' ? S.prj.length : S.prj.filter((p) => p.status === k).length);
+    const cnt = (k) => (k === 'todos' ? list.length : list.filter((p) => p.status === k).length);
     const tabs = [['todos', 'Todos']].concat(Object.keys(PST).map((k) => [k, PST[k][0]]));
+    const counts = Object.fromEntries(tabs.map(([k]) => [k, cnt(k)]));
+    if (tab !== 'todos') list = list.filter((p) => p.status === tab);
     const anos = Array.from(new Set(S.prj.map(prjYear).filter(Boolean))).sort().reverse();
     const tv = sum(list, (p) => p.valor_total), tr = sum(list, (p) => prjFin(p).recebido), ta = sum(list, (p) => prjFin(p).aReceber);
     page('Projetos', '<button class="btn btn-primary" id="newPrj">' + icon('plus') + 'Novo projeto</button>',
-      '<div class="tabs">' + tabs.map(([k, l]) => '<button data-t="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + l + '<span class="count">' + cnt(k) + '</span></button>').join('') + '</div>' +
+      '<div class="tabs">' + tabs.map(([k, l]) => '<button data-t="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + l + '<span class="count">' + counts[k] + '</span></button>').join('') + '</div>' +
       '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" id="q" placeholder="Buscar projeto ou cliente" value="' + esc(f.q) + '"></div>' +
       '<select class="input" id="fcli"><option value="">Todos os clientes</option>' + S.cli.map((c) => '<option value="' + c.id + '"' + (f.cli === c.id ? ' selected' : '') + '>' + esc(c.nome) + '</option>').join('') + '</select>' +
       '<select class="input" id="ftipo">' + opts(PTIPO, 'Todos os tipos').map((o) => '<option value="' + o.value + '"' + (f.tipo === o.value ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select>' +
       '<select class="input" id="fano"><option value="">Todos os anos</option>' + anos.map((a) => '<option' + (f.ano === a ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>' +
+      ((f.q || f.cli || f.tipo || f.ano) ? '<button class="btn btn-ghost btn-sm" id="clrP">Limpar filtros</button>' : '') +
       '<div class="right small muted num" style="align-self:center">' + list.length + ' projetos · ' + money(tv) + ' · recebido ' + money(tr) + ' · a receber ' + money(ta) + '</div></div>' +
       prjTable(list));
     $$('[data-t]').forEach((b) => (b.onclick = () => { ui.prjTab = b.dataset.t; saveUi(); render(); }));
     const upd = () => { f.q = $('#q').value; f.cli = $('#fcli').value; f.tipo = $('#ftipo').value; f.ano = $('#fano').value; saveUi(); };
     $('#q').oninput = debounce(() => { upd(); render(); setTimeout(() => { const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 250);
     ['#fcli', '#ftipo', '#fano'].forEach((s) => ($(s).onchange = () => { upd(); render(); }));
+    const cp = $('#clrP'); if (cp) cp.onclick = () => { ui.prjF = { q: '', cli: '', tipo: '', ano: '' }; saveUi(); render(); };
     $('#newPrj').onclick = () => formProjeto();
     bindPrjActions();
   }
@@ -553,7 +576,7 @@
     if (!c) return page('Cliente', '', '<a class="back" href="#/clientes">' + icon('left') + 'Clientes</a><div class="empty">Cliente não encontrado.</div>');
     const f = cliFin(c);
     const lans = S.lan.filter((l) => l.cliente_id === c.id);
-    page('Cliente', '<button class="btn" id="edit">' + icon('edit') + 'Editar</button><button class="btn btn-primary" id="newPrj">' + icon('plus') + 'Novo projeto</button>',
+    page('Cliente', '<button class="btn" id="edit">' + icon('edit') + 'Editar</button>' + (can('projetos') ? '<button class="btn btn-primary" id="newPrj">' + icon('plus') + 'Novo projeto</button>' : ''),
       '<a class="back" href="#/clientes">' + icon('left') + 'Clientes</a>' +
       '<div class="hero"><span class="avatar" style="width:56px;height:56px;font-size:18px">' + esc(initials(c.nome)) + '</span><div><h2>' + esc(c.nome) + '</h2><div class="meta">' + (c.status === 'ativo' ? '<span class="badge b-ok">Ativo</span>' : '<span class="badge b-gray">Inativo</span>') + esc([c.empresa, c.email, c.telefone, c.cidade].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px">' + kpi('Contratado', money(f.contratado), f.ps.length + ' projetos', 'layers', 'dark') + kpi('Recebido', money(f.recebido), 'Pagamentos confirmados', 'check') + kpi('A receber', money(f.aReceber), f.atraso ? money(f.atraso) + ' em atraso' : 'Em dia', 'clock') + kpi('Em andamento', String(f.ativos), 'Projetos ativos', 'trend', 'lime') + '</div>' +
@@ -561,7 +584,7 @@
       '<div class="card"><div class="card-h"><h3>Lançamentos financeiros</h3><div class="right"><button class="btn btn-sm btn-primary" id="addLan">' + icon('plus') + 'Lançamento</button></div></div>' + lanTable(lans) + '</div>' +
       (c.observacoes ? '<div class="card"><div class="card-h"><h3>Observações</h3></div><p class="muted" style="margin:0;white-space:pre-line">' + esc(c.observacoes) + '</p></div>' : '') + '</div>');
     $('#edit').onclick = () => formCliente(c);
-    $('#newPrj').onclick = () => formProjeto(null, { cliente_id: c.id });
+    if ($('#newPrj')) $('#newPrj').onclick = () => formProjeto(null, { cliente_id: c.id });
     $('#addLan').onclick = () => formLanc(null, { cliente_id: c.id });
     bindPrjActions(); bindLanActions();
   }
@@ -838,28 +861,36 @@
   function pgFinanceiro() {
     const f = ui.finF || (ui.finF = { q: '', tipo: '', st: '', cli: '', mes: '' });
     const base = S.lan.filter((l) => inYear(l.vencimento) || (l.data_pagamento && inYear(l.data_pagamento)));
-    let list = base.slice();
-    if (f.mes) list = list.filter((l) => l.vencimento.slice(5, 7) === f.mes);
-    if (f.tipo) list = list.filter((l) => l.tipo === f.tipo);
-    if (f.st) list = list.filter((l) => lstatus(l) === f.st);
-    if (f.cli) list = list.filter((l) => l.cliente_id === f.cli);
-    if (f.q) { const q = f.q.toLowerCase(); list = list.filter((l) => (l.descricao + ' ' + (cliente(l.cliente_id).nome || '') + ' ' + (projeto(l.projeto_id).nome || '')).toLowerCase().includes(q)); }
-    const recs = base.filter((l) => l.tipo === 'receita' && l.status !== 'cancelado');
+    // filtros sem o mês (o gráfico mostra os 12 meses) e com o mês (tabela e indicadores)
+    const filt = (arr, comMes) => {
+      let r = arr;
+      if (comMes && f.mes) r = r.filter((l) => l.vencimento.slice(5, 7) === f.mes);
+      if (f.tipo) r = r.filter((l) => l.tipo === f.tipo);
+      if (f.st) r = r.filter((l) => lstatus(l) === f.st);
+      if (f.cli) r = r.filter((l) => l.cliente_id === f.cli);
+      if (f.q) { const q = f.q.toLowerCase(); r = r.filter((l) => (l.descricao + ' ' + (cliente(l.cliente_id).nome || '') + ' ' + (projeto(l.projeto_id).nome || '')).toLowerCase().includes(q)); }
+      return r;
+    };
+    const list = filt(base, true);
+    const filtered = !!(f.mes || f.tipo || f.st || f.cli || f.q);
+    const recs = list.filter((l) => l.tipo === 'receita' && l.status !== 'cancelado');
     const recebido = sum(recs.filter((l) => l.status === 'pago'), (l) => l.valor);
     const pend = sum(recs.filter((l) => lstatus(l) === 'pendente'), (l) => l.valor);
-    const atr = sum(S.lan.filter((l) => l.tipo === 'receita' && lstatus(l) === 'atrasado'), (l) => l.valor);
-    const desp = sum(base.filter((l) => l.tipo === 'despesa' && l.status === 'pago'), (l) => l.valor);
+    const atrL = recs.filter((l) => lstatus(l) === 'atrasado');
+    const atr = sum(atrL, (l) => l.valor);
+    const desp = sum(list.filter((l) => l.tipo === 'despesa' && l.status === 'pago'), (l) => l.valor);
     const refY = ui.year === 'todos' ? String(new Date().getFullYear()) : ui.year;
-    const m = (fn) => MES.map((_, i) => sum(S.lan.filter((l) => fn(l, refY + '-' + String(i + 1).padStart(2, '0'))), (l) => l.valor));
+    const chartBase = filt(S.lan, false);
+    const m = (fn) => MES.map((_, i) => sum(chartBase.filter((l) => fn(l, refY + '-' + String(i + 1).padStart(2, '0'))), (l) => l.valor));
     const entr = m((l, k) => l.tipo === 'receita' && l.status === 'pago' && String(l.data_pagamento || l.vencimento).slice(0, 7) === k);
     const prev = m((l, k) => l.tipo === 'receita' && l.status === 'pendente' && l.vencimento.slice(0, 7) === k);
     const said = m((l, k) => l.tipo === 'despesa' && l.status !== 'cancelado' && l.vencimento.slice(0, 7) === k);
     const hasDesp = said.some((v) => v > 0);
     page('Financeiro', yearSelect('yearSel') + '<button class="btn" id="csv">' + icon('download') + 'CSV</button><button class="btn btn-primary" id="newLan">' + icon('plus') + 'Lançamento</button>',
       '<div class="stack"><div class="kpis">' +
-      kpi('Recebido', money(recebido), ui.year === 'todos' ? 'Total' : 'Em ' + ui.year, 'trend', 'dark') +
+      kpi('Recebido', money(recebido), (ui.year === 'todos' ? 'Total' : 'Em ' + ui.year) + (filtered ? ' · com filtros' : ''), 'trend', 'dark') +
       kpi('A receber', money(pend), ui.year === 'todos' ? 'Parcelas em dia' : 'Vencendo em ' + ui.year + ' (em dia)', 'clock') +
-      kpi('Em atraso', money(atr), S.lan.filter((l) => l.tipo === 'receita' && lstatus(l) === 'atrasado').length + ' parcela(s) vencida(s)', 'alert') +
+      kpi('Em atraso', money(atr), atrL.length + ' parcela(s) vencida(s)', 'alert') +
       kpi('Despesas pagas', money(desp), 'Saídas no período', 'wallet') +
       kpi('Saldo do período', money(recebido - desp), 'Recebido − despesas', 'pct', 'lime') + '</div>' +
       '<div class="card"><div class="card-h"><div><h3>Fluxo de caixa ' + refY + '</h3><div class="sub">Entradas recebidas e previstas' + (hasDesp ? ' · linha = despesas' : '') + '</div></div><div class="right legend"><span><i style="background:#0f1214"></i>Recebido</span><span><i style="background:#c5ff41"></i>Previsto</span>' + (hasDesp ? '<span><i style="background:#e5527a"></i>Despesas</span>' : '') + '</div></div>' +
@@ -967,20 +998,102 @@
     });
   }
 
+
+  /* ======================= USUÁRIOS E PERMISSÕES ======================= */
+  const PERM_KEYS = ['dashboard', 'crm', 'projetos', 'clientes', 'devs', 'os', 'financeiro', 'usuarios'];
+  let USERS = null;
+  const genPass = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const b = new Uint32Array(12); crypto.getRandomValues(b); return Array.from(b, (x) => a[x % a.length]).join('') + '!' + ((b[0] % 90) + 10); };
+  async function pgUsuarios() {
+    page('Usuários e permissões', '<button class="btn btn-primary" id="newUser">' + icon('plus') + 'Novo usuário</button>', '<div class="loading"><span class="spin"></span>Carregando usuários…</div>');
+    $('#newUser').onclick = () => formUser();
+    try { USERS = (await api.fn('gestao-usuarios', { action: 'list' })).users; }
+    catch (e) { if (location.hash.startsWith('#/usuarios')) $('#view').innerHTML = '<div class="alert alert-bad">' + esc(e.message) + '</div>'; return; }
+    if (!location.hash.startsWith('#/usuarios')) return;
+    const rows = USERS.map((u) => '<tr><td class="col-main"><div class="row" style="gap:10px;flex-wrap:nowrap"><span class="avatar">' + esc(initials(u.nome || u.email)) + '</span><div><div class="cell-main">' + esc(u.nome || u.email) + (u.voce ? ' <span class="tag">você</span>' : '') + '</div><div class="cell-sub">' + esc(u.email) + '</div></div></div></td>' +
+      '<td>' + (u.admin_total ? '<span class="badge b-lime">Administrador total</span>' : (u.permissoes.length ? '<div class="perm-tags">' + u.permissoes.map((k) => '<span class="tag">' + esc(PERM_LABEL[k] || k) + '</span>').join('') + '</div>' : '<span class="faint">Nenhum menu</span>')) + '</td>' +
+      '<td>' + (u.ativo ? '<span class="badge b-ok">Ativo</span>' : '<span class="badge b-gray">Desativado</span>') + '</td>' +
+      '<td class="num small">' + (u.last_sign_in_at ? date(u.last_sign_in_at) : '<span class="faint">nunca entrou</span>') + '</td>' +
+      '<td class="actions">' + ((u.admin_total && !ME.admin) ? '' : '<button class="btn btn-ghost btn-icon" data-eu="' + u.user_id + '" title="Editar permissões / trocar senha">' + icon('edit') + '</button>' + (u.voce ? '' : '<button class="btn btn-ghost btn-icon" data-du="' + u.user_id + '" title="Remover acesso">' + icon('trash') + '</button>')) + '</td></tr>').join('');
+    $('#view').innerHTML = '<div class="stack"><div class="alert alert-info">Cada menu do sistema é uma permissão. O usuário vê no menu lateral somente o que estiver marcado. <b>Administrador total</b> vê e edita tudo.</div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Usuário</th><th>Menus liberados</th><th>Status</th><th>Último acesso</th><th></th></tr></thead><tbody>' + (rows || emptyRow(5, 'Nenhum usuário.')) + '</tbody></table></div></div>';
+    $$('[data-eu]').forEach((b) => (b.onclick = () => formUser(USERS.find((u) => u.user_id === b.dataset.eu))));
+    $$('[data-du]').forEach((b) => (b.onclick = async () => {
+      const u = USERS.find((x) => x.user_id === b.dataset.du);
+      if (!(await confirmBox('Remover acesso', 'Remover o acesso de <b>' + esc(u.nome || u.email) + '</b> à gestão? ' + (u.criado_pela_gestao ? 'O login (e-mail e senha) criado aqui também será apagado.' : 'A conta continua existindo em outros sistemas Branapi, só perde o acesso à gestão.'), 'Remover'))) return;
+      try { await api.fn('gestao-usuarios', { action: 'delete', user_id: u.user_id }); toast('Acesso removido'); pgUsuarios(); } catch (e) { toast(e.message, true); }
+    }));
+  }
+  function formUser(u) {
+    const isNew = !u; u = u || { permissoes: [], ativo: true };
+    const checks = PERM_KEYS.filter((k) => k !== 'usuarios' || ME.admin).map((k) => '<label class="perm-opt"><input type="checkbox" name="perm_' + k + '"' + (u.permissoes.includes(k) ? ' checked' : '') + '><span><b>' + esc(PERM_LABEL[k]) + '</b></span></label>').join('');
+    modal({
+      title: isNew ? 'Novo usuário' : 'Editar usuário', wide: true,
+      body: '<div class="grid g2">' + field({ name: 'nome', label: 'Nome', value: u.nome }) +
+        (isNew ? field({ name: 'email', label: 'E-mail (login)', type: 'email', required: true }) : '<div class="field"><label>E-mail (login)</label><div class="input" style="display:flex;align-items:center;background:var(--soft);overflow-wrap:anywhere">' + esc(u.email) + '</div></div>') +
+        '<div class="field spanall"><label for="f_senha">' + (isNew ? 'Senha' : 'Nova senha (deixe vazio para manter a atual)') + '</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input class="input" id="f_senha" name="senha" type="text" autocomplete="new-password" value="' + (isNew ? esc(genPass()) : '') + '" placeholder="Mínimo de 8 caracteres"><button type="button" class="btn" id="gp">' + icon('key') + 'Gerar</button></div><span class="hint">Depois de salvar, aparece uma tela com o e-mail e a senha prontos para copiar e enviar.</span></div>' +
+        '<p class="section-t spanall" style="margin-top:8px">Menus que ele pode acessar</p>' +
+        (ME.admin ? '<label class="perm-opt spanall perm-admin"><input type="checkbox" name="admin_total"' + (u.admin_total ? ' checked' : '') + '><span><b>Administrador total</b><small>Vê e edita tudo, inclusive usuários.</small></span></label>' : '') +
+        '<div class="perm-grid spanall" id="pg">' + checks + '</div>' +
+        (isNew ? '' : field({ name: 'ativo', label: 'Acesso ativo', type: 'checkbox', value: u.ativo, cls: 'spanall' })) + '</div>',
+      onOpen: (root) => {
+        $('#gp', root).onclick = () => { $('#f_senha', root).value = genPass(); };
+        const adm = $('[name="admin_total"]', root);
+        const sync = () => { if (adm) $('#pg', root).classList.toggle('disabled', adm.checked); };
+        if (adm) adm.onchange = sync;
+        sync();
+      },
+      actions: [{ label: 'Cancelar' }, {
+        label: isNew ? 'Criar usuário' : 'Salvar', cls: 'btn-primary', onClick: async (close, root) => {
+          const d = formData(root);
+          const permissoes = PERM_KEYS.filter((k) => d['perm_' + k]);
+          const admin_total = !!d.admin_total;
+          if (!admin_total && !permissoes.length) throw new Error('Marque ao menos um menu.');
+          if (isNew) {
+            required(d, [['email', 'e-mail']]);
+            if ((d.senha || '').length < 8) throw new Error('A senha precisa ter ao menos 8 caracteres.');
+            const r = await api.fn('gestao-usuarios', { action: 'create', nome: d.nome, email: d.email.trim(), senha: d.senha, permissoes, admin_total });
+            close(); pgUsuarios();
+            showCreds(d.email.trim(), r.conta_existente ? null : d.senha);
+          } else {
+            const body = { action: 'update', user_id: u.user_id, nome: d.nome, permissoes, ativo: d.ativo };
+            if (ME.admin) body.admin_total = admin_total;
+            if (d.senha) { if (d.senha.length < 8) throw new Error('A senha precisa ter ao menos 8 caracteres.'); body.senha = d.senha; }
+            await api.fn('gestao-usuarios', body);
+            close(); toast('Usuário atualizado');
+            if (u.voce) { await loadMe(); setNav('usuarios'); }
+            pgUsuarios();
+            if (d.senha) showCreds(u.email, d.senha);
+          }
+        },
+      }],
+    });
+  }
+  function showCreds(email, senha) {
+    const txt = 'Acesso à gestão Branapi\nLink: ' + location.origin + '/gestao/\nE-mail: ' + email + (senha ? '\nSenha: ' + senha : '');
+    modal({
+      title: 'Acesso pronto',
+      body: senha ? '<p class="muted" style="margin:0 0 12px">Envie estes dados ao usuário. A senha não aparece de novo depois que você fechar.</p><pre class="creds">' + esc(txt) + '</pre>'
+        : '<p class="muted" style="margin:0">Este e-mail já tinha conta Branapi: o acesso à gestão foi liberado e ele entra com a senha que já usa. Para definir outra senha, edite o usuário.</p>',
+      actions: (senha ? [{ label: icon('copy') + 'Copiar', onClick: async () => { try { await navigator.clipboard.writeText(txt); toast('Copiado'); } catch (e) { toast('Não foi possível copiar. Selecione o texto.', true); } } }] : []).concat([{ label: 'Fechar', cls: 'btn-primary' }]),
+    });
+  }
+
   /* ======================= LOGIN / BOOT ======================= */
   function loginView(msg) {
     document.body.innerHTML = '<div class="login"><div class="login-art"><div class="brand"><span class="brand-mark">B</span>Branapi</div><div><h2>Projetos, equipe e financeiro no mesmo lugar.</h2><p>Carteira de clientes, gestão de projetos, desenvolvedores, ordens de serviço por hora e o caixa da Branapi.</p></div><div class="small" style="color:#8a929b"><span class="dot"></span>Acesso restrito à equipe Branapi</div></div>' +
-      '<div class="login-box"><div class="login-card"><h1>Entrar na gestão</h1><p class="muted" style="margin:0">Use seu e-mail de administrador Branapi.</p><form id="lf">' + (msg ? '<div class="alert alert-bad">' + esc(msg) + '</div>' : '') + '<div id="lmsg"></div>' +
+      '<div class="login-box"><div class="login-card"><h1>Entrar na gestão</h1><p class="muted" style="margin:0">Use o e-mail e a senha que o administrador criou para você.</p><form id="lf">' + (msg ? '<div class="alert alert-bad">' + esc(msg) + '</div>' : '') + '<div id="lmsg"></div>' +
       field({ name: 'email', label: 'E-mail', type: 'email', required: true }) + field({ name: 'password', label: 'Senha', type: 'password', required: true }) +
       '<button class="btn btn-primary" style="height:46px" type="submit">Entrar</button><button class="btn btn-ghost btn-sm" type="button" id="forgot">Esqueci minha senha</button></form></div></div></div>';
     $('#lf').onsubmit = async (e) => {
       e.preventDefault(); const d = formData($('#lf')); const b = $('#lf [type=submit]'); b.disabled = true; b.textContent = 'Entrando…';
-      try { await api.login(d.email, d.password); boot(); } catch (err) { $('#lmsg').innerHTML = '<div class="alert alert-bad">' + esc(err.message) + '</div>'; b.disabled = false; b.textContent = 'Entrar'; }
+      try { await api.login(d.email.trim(), d.password); boot(); } catch (err) { $('#lmsg').innerHTML = '<div class="alert alert-bad">' + esc(err.message) + '</div>'; b.disabled = false; b.textContent = 'Entrar'; }
     };
     $('#forgot').onclick = async () => { const em = $('[name=email]').value.trim(); if (!em) return ($('#lmsg').innerHTML = '<div class="alert alert-bad">Digite seu e-mail acima.</div>'); try { await api.recover(em); $('#lmsg').innerHTML = '<div class="alert alert-ok">Se o e-mail existir, enviamos um link de redefinição.</div>'; } catch (err) { $('#lmsg').innerHTML = '<div class="alert alert-bad">' + esc(err.message) + '</div>'; } };
   }
   async function boot() {
     if (!api.session()) return loginView();
+    try { await loadMe(); } catch (e) { if (!api.session()) return loginView(e.message); }
+    if (!ME.admin && !ME.perms.size) { api.logout(); return loginView('Seu usuário não tem acesso à gestão (nenhum menu liberado).'); }
     shell();
     try { await loadAll(); render(); }
     catch (e) { if (!api.session()) return loginView(e.message); $('#view').innerHTML = '<div class="alert alert-bad">Não foi possível carregar os dados: ' + esc(e.message) + '</div>'; }
