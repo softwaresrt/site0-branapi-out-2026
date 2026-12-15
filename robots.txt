@@ -3,6 +3,7 @@ User-agent: *
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 Disallow: /obrigado/
 Disallow: /agradecimento/
 Disallow: /checkout/
@@ -14,104 +15,124 @@ User-agent: Googlebot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 Disallow: /obrigado/
 
 User-agent: GoogleOther
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Bingbot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 Disallow: /obrigado/
 
 User-agent: Applebot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Applebot-Extended
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 # Motores de Busca por IA e LLM Crawlers (ChatGPT, Claude, Gemini, Perplexity)
 User-agent: GPTBot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: ChatGPT-User
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: ClaudeBot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Claude-Web
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: anthropic-ai
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: PerplexityBot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Google-Extended
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: CCBot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: cohere-ai
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Amazonbot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Meta-ExternalAgent
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: FacebookBot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Bytespider
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Diffbot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 User-agent: Omgilibot
 Allow: /
 Disallow: /admin/
 Disallow: /cloud/
+Disallow: /gestao/
 
 # Sitemap Canônico Apex (sem www)
 Sitemap: https://branapi.com/sitemap.xml
