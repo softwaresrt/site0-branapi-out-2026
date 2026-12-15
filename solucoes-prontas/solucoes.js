@@ -101,8 +101,26 @@
     prev.disabled = track.scrollLeft <= 2;
     next.disabled = track.scrollLeft >= max - 2;
   }
-  prev.addEventListener('click', () => track.scrollBy({ left: -step(), behavior: 'smooth' }));
-  next.addEventListener('click', () => track.scrollBy({ left: step(), behavior: 'smooth' }));
+  prev.addEventListener('click', () => { hold(); track.scrollBy({ left: -step(), behavior: 'smooth' }); });
+  next.addEventListener('click', () => { hold(); track.scrollBy({ left: step(), behavior: 'smooth' }); });
+
+  // Passa sozinho: avança um card a cada 3,5 s e volta ao início no fim.
+  // Quando a pessoa usa as setas, arrasta ou passa o mouse, o automático espera e depois continua de onde ela parou.
+  const AUTO_MS = 3500, PAUSA_MS = 8000;
+  let heldUntil = 0, hover = false;
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function hold() { heldUntil = Date.now() + PAUSA_MS; }
+  function autoStep() {
+    if (reduced || hover || document.hidden || modal.classList.contains('open') || Date.now() < heldUntil) return;
+    const max = track.scrollWidth - track.clientWidth;
+    if (max <= 2) return;
+    if (track.scrollLeft >= max - 2) track.scrollTo({ left: 0, behavior: 'smooth' });
+    else track.scrollBy({ left: step(), behavior: 'smooth' });
+  }
+  setInterval(autoStep, AUTO_MS);
+  track.addEventListener('mouseenter', () => { hover = true; });
+  track.addEventListener('mouseleave', () => { hover = false; hold(); heldUntil = Date.now() + 2000; });
+  ['pointerdown', 'touchstart', 'wheel', 'focusin'].forEach((ev) => track.addEventListener(ev, hold, { passive: true }));
   track.addEventListener('scroll', () => window.requestAnimationFrame(updateArrows), { passive: true });
   window.addEventListener('resize', updateArrows);
   track.addEventListener('keydown', (e) => {

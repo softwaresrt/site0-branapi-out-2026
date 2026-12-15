@@ -363,3 +363,5 @@ pre.creds{background:var(--soft);border-radius:var(--r);padding:14px;font:13px/1
 .tbl td.col-main{min-width:160px}
 .tbl td:has(.progress){min-width:100px}
 .tbl th{padding:10px 8px}.tbl td{padding:10px 8px}
+
+.kpis.kpis6{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important}

@@ -516,29 +516,72 @@
     const ls = S.lan.filter((l) => l.cliente_id === c.id && l.tipo === 'receita' && l.status !== 'cancelado');
     return { ps, contratado: sum(ps.filter((p) => p.status !== 'encerrado'), (p) => p.valor_total), recebido: sum(ls.filter((l) => l.status === 'pago'), (l) => l.valor), aReceber: sum(ls.filter((l) => l.status === 'pendente'), (l) => l.valor), atraso: sum(ls.filter((l) => lstatus(l) === 'atrasado'), (l) => l.valor), ativos: ps.filter((p) => p.status === 'em_andamento').length };
   }
+  const RET = { otimo: ['Ótimo retorno', 'b-ok'], bom: ['Bom retorno', 'b-lime'], baixo: ['Retorno baixo', 'b-warn'], prejuizo: ['Prejuízo', 'b-bad'], sem: ['Sem receita', 'b-gray'], falta: ['Falta o custo', 'b-gray'] };
+  const ORIGENS = ['Indicação', 'Site', 'Instagram', 'WhatsApp', 'Google', 'Tráfego pago', 'Cliente atual', 'Outro'];
+  // Retorno do cliente: LTV = tudo que o cliente gerou (recebido + a receber); custo = custo previsto dos projetos + despesas lançadas no cliente; CAC = custo de aquisição informado no cadastro.
+  function cliMet(c) {
+    const f = cliFin(c);
+    const ps = f.ps.filter((p) => p.status !== 'encerrado');
+    const desp = S.lan.filter((l) => l.cliente_id === c.id && l.tipo === 'despesa' && !l.projeto_id && l.status !== 'cancelado');
+    const ltv = f.recebido + f.aReceber;
+    const custo = sum(ps, (p) => p.custo_previsto) + sum(desp, (l) => l.valor);
+    const cac = c.cac != null && c.cac !== '' ? Number(c.cac) : null;
+    const lucro = ltv - custo - (cac || 0);
+    const inv = custo + (cac || 0);
+    const datas = f.ps.map((p) => p.data_inicio).filter(Boolean).sort();
+    const desde = datas[0] || null;
+    const meses = desde ? Math.max(1, Math.round((new Date(TODAY) - new Date(desde)) / 2629800000)) : null;
+    const margem = ltv ? (lucro / ltv) * 100 : null;
+    const semCusto = ps.filter((p) => p.custo_previsto == null && Number(p.valor_total) > 0).length;
+    const classe = !ltv ? 'sem' : (semCusto && semCusto === ps.filter((p) => Number(p.valor_total) > 0).length && !desp.length) ? 'falta' : margem < 0 ? 'prejuizo' : margem < 15 ? 'baixo' : margem < 40 ? 'bom' : 'otimo';
+    return Object.assign({}, f, { ltv, custo, cac, lucro, margem, classe, roi: inv > 0 ? (lucro / inv) * 100 : null, ltvCac: cac ? ltv / cac : null, compras: f.ps.length, ticket: f.ps.length ? ltv / f.ps.length : null, desde, meses, semCusto });
+  }
+  const ratio = (v) => (v == null || !isFinite(v) ? '—' : v.toFixed(1).replace('.', ',') + 'x');
   function pgClientes() {
     const q = (ui.cliQ || '').toLowerCase();
-    const list = S.cli.filter((c) => !q || (c.nome + ' ' + (c.empresa || '') + ' ' + (c.email || '')).toLowerCase().includes(q));
-    const rows = list.map((c) => {
-      const f = cliFin(c);
+    const ord = ui.cliOrd || 'lucro', fr = ui.cliRet || '';
+    let list = S.cli.filter((c) => !q || (c.nome + ' ' + (c.empresa || '') + ' ' + (c.email || '') + ' ' + (c.origem || '')).toLowerCase().includes(q)).map((c) => ({ c, m: cliMet(c) }));
+    const all = list;
+    if (fr) list = list.filter((x) => x.m.classe === fr);
+    const sorters = { lucro: (a, b) => b.m.lucro - a.m.lucro, ltv: (a, b) => b.m.ltv - a.m.ltv, margem: (a, b) => (b.m.margem ?? -1e9) - (a.m.margem ?? -1e9), roi: (a, b) => (b.m.roi ?? -1e9) - (a.m.roi ?? -1e9), receber: (a, b) => b.m.aReceber - a.m.aReceber, nome: (a, b) => a.c.nome.localeCompare(b.c.nome) };
+    list.sort(sorters[ord] || sorters.lucro);
+    const rows = list.map(({ c, m: f }) => {
       return '<tr class="click" data-href="#/cliente/' + c.id + '"><td><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="avatar">' + esc(initials(c.nome)) + '</span><div><div class="cell-main">' + esc(c.nome) + '</div><div class="cell-sub">' + esc(c.empresa || c.email || '—') + '</div></div></div></td>' +
-        '<td class="cell-sub">' + esc([c.email, c.telefone].filter(Boolean).join(' · ') || '—') + '</td>' +
-        '<td class="c num">' + f.ps.length + (f.ativos ? ' <span class="badge b-lime">' + f.ativos + ' ativo' + (f.ativos > 1 ? 's' : '') + '</span>' : '') + '</td>' +
-        '<td class="r num"><b>' + money(f.contratado) + '</b></td><td class="r num">' + money(f.recebido) + '</td>' +
-        '<td class="r num">' + (f.aReceber ? money(f.aReceber) : '<span class="faint">—</span>') + (f.atraso ? '<div><span class="badge b-bad">' + money(f.atraso) + ' atrasado</span></div>' : '') + '</td>' +
-        '<td>' + (c.status === 'ativo' ? '<span class="badge b-ok">Ativo</span>' : '<span class="badge b-gray">Inativo</span>') + '</td>' +
+        '<td class="c num">' + f.ps.length + (f.ativos ? '<div><span class="badge b-lime">' + f.ativos + ' ativo' + (f.ativos > 1 ? 's' : '') + '</span></div>' : '') + '</td>' +
+        '<td class="r num"><b>' + money(f.ltv) + '</b>' + (f.aReceber ? '<div class="cell-sub">' + money(f.aReceber) + ' a receber</div>' : '') + (f.atraso ? '<div><span class="badge b-bad">' + money(f.atraso) + ' atrasado</span></div>' : '') + '</td>' +
+        '<td class="r num">' + money(f.custo) + (f.semCusto ? '<div class="cell-sub bad-txt">' + f.semCusto + ' sem custo</div>' : '') + '</td>' +
+        '<td class="r num">' + (f.cac != null ? money(f.cac) : '<span class="faint">—</span>') + '</td>' +
+        '<td class="r num"><b class="' + (f.lucro < 0 ? 'bad-txt' : '') + '">' + money(f.lucro) + '</b></td>' +
+        '<td class="r num">' + pct(f.margem, 0) + '<div class="cell-sub">ROI ' + pct(f.roi, 0) + '</div></td>' +
+        '<td class="r num">' + ratio(f.ltvCac) + '</td>' +
+        '<td>' + badge(RET, f.classe) + (c.status !== 'ativo' ? '<div class="cell-sub">Inativo</div>' : '') + '</td>' +
         '<td class="actions"><button class="btn btn-ghost btn-icon" data-ecli="' + c.id + '" title="Editar">' + icon('edit') + '</button><button class="btn btn-ghost btn-icon" data-dcli="' + c.id + '" title="Excluir">' + icon('trash') + '</button></td></tr>';
     }).join('');
-    const tot = list.map(cliFin);
+    const tot = list.map((x) => x.m);
+    const comCac = tot.filter((m) => m.cac != null), comRec = tot.filter((m) => m.ltv > 0);
+    const ltvT = sum(tot, (m) => m.ltv), lucT = sum(tot, (m) => m.lucro);
+    const cacMed = comCac.length ? sum(comCac, (m) => m.cac) / comCac.length : null;
+    const ltvMed = comRec.length ? sum(comRec, (m) => m.ltv) / comRec.length : null;
+    const ruins = tot.filter((m) => m.classe === 'prejuizo' || m.classe === 'baixo').length, faltam = tot.filter((m) => m.semCusto).length;
+    const cnt = (k) => all.filter((x) => x.m.classe === k).length;
     page('Clientes', '<button class="btn btn-primary" id="newCli">' + icon('plus') + 'Novo cliente</button>',
-      '<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px">' +
-      kpi('Clientes na carteira', String(S.cli.length), S.cli.filter((c) => c.status === 'ativo').length + ' ativos', 'users', 'dark') +
-      kpi('Total contratado', money(sum(tot, (f) => f.contratado)), 'Todos os projetos', 'layers') +
-      kpi('Total recebido', money(sum(tot, (f) => f.recebido)), 'Pagamentos confirmados', 'check') +
-      kpi('A receber', money(sum(tot, (f) => f.aReceber)), money(sum(tot, (f) => f.atraso)) + ' em atraso', 'clock', 'lime') + '</div>' +
-      '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" id="q" placeholder="Buscar cliente" value="' + esc(ui.cliQ || '') + '"></div></div>' +
-      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Cliente</th><th>Contato</th><th class="c">Projetos</th><th class="r">Contratado</th><th class="r">Recebido</th><th class="r">A receber</th><th>Status</th><th></th></tr></thead><tbody>' + (rows || emptyRow(8, 'Nenhum cliente.')) + '</tbody></table></div>');
+      '<div class="kpis kpis6" style="margin-bottom:20px">' +
+      kpi('Clientes', String(list.length), S.cli.filter((c) => c.status === 'ativo').length + ' ativos na carteira', 'users', 'dark') +
+      kpi('LTV médio', money(ltvMed), 'Quanto cada cliente gera em média', 'trend') +
+      kpi('CAC médio', money(cacMed), comCac.length + ' de ' + tot.length + ' com CAC informado', 'wallet') +
+      kpi('LTV : CAC', cacMed && ltvMed ? ratio(ltvMed / cacMed) : '—', 'Acima de 3x é saudável', 'pct') +
+      kpi('Lucro dos clientes', money(lucT), 'Margem ' + pct(ltvT ? (lucT / ltvT) * 100 : null, 0) + ' sobre o LTV', 'check', 'lime') +
+      kpi('Retorno baixo ou prejuízo', String(ruins), (ruins ? 'Clientes para revisar' : 'Nenhum no vermelho') + (faltam ? ' · ' + faltam + ' sem custo informado' : ''), 'alert') + '</div>' +
+      '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" id="q" placeholder="Buscar cliente ou origem" value="' + esc(ui.cliQ || '') + '"></div>' +
+      '<select class="input" id="fret"><option value="">Todos os retornos</option>' + Object.keys(RET).map((k) => '<option value="' + k + '"' + (fr === k ? ' selected' : '') + '>' + RET[k][0] + ' (' + cnt(k) + ')</option>').join('') + '</select>' +
+      '<select class="input" id="ford">' + [['lucro', 'Maior lucro'], ['ltv', 'Maior LTV'], ['margem', 'Maior margem'], ['roi', 'Maior ROI'], ['receber', 'Mais a receber'], ['nome', 'Nome (A–Z)']].map(([k, l]) => '<option value="' + k + '"' + (ord === k ? ' selected' : '') + '>Ordenar: ' + l + '</option>').join('') + '</select>' +
+      ((q || fr) ? '<button class="btn btn-ghost btn-sm" id="clrC">Limpar filtros</button>' : '') + '</div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Cliente</th><th class="c">Projetos</th><th class="r" title="Tudo que o cliente gerou: recebido + a receber">LTV</th><th class="r" title="Custo previsto dos projetos + despesas do cliente">Custo</th><th class="r" title="Custo de aquisição do cliente">CAC</th><th class="r">Lucro</th><th class="r">Margem</th><th class="r" title="LTV dividido pelo CAC">LTV:CAC</th><th>Retorno</th><th></th></tr></thead><tbody>' + (rows || emptyRow(10, 'Nenhum cliente.')) + '</tbody></table></div>' +
+      '<p class="small muted" style="margin-top:12px">LTV = recebido + a receber. Lucro = LTV − custo dos projetos − CAC. Informe o CAC no cadastro do cliente e o custo previsto em cada projeto: sem custo, a margem aparece maior do que é.</p>');
     $('#newCli').onclick = () => formCliente();
+    $('#fret').onchange = () => { ui.cliRet = $('#fret').value; saveUi(); render(); };
+    $('#ford').onchange = () => { ui.cliOrd = $('#ford').value; saveUi(); render(); };
+    if ($('#clrC')) $('#clrC').onclick = () => { ui.cliQ = ''; ui.cliRet = ''; saveUi(); render(); };
     $('#q').oninput = debounce(() => { ui.cliQ = $('#q').value; saveUi(); render(); const i = $('#q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
     bindCliActions(); bindRowLinks();
   }
@@ -554,11 +597,13 @@
         field({ name: 'empresa', label: 'Empresa / marca', value: c.empresa }) + field({ name: 'documento', label: 'CPF / CNPJ', value: c.documento }) +
         field({ name: 'email', label: 'E-mail', type: 'email', value: c.email }) + field({ name: 'telefone', label: 'Telefone / WhatsApp', value: c.telefone }) +
         field({ name: 'cidade', label: 'Cidade', value: c.cidade }) + field({ name: 'status', label: 'Status', type: 'select', value: c.status, options: [{ value: 'ativo', label: 'Ativo' }, { value: 'inativo', label: 'Inativo' }] }) +
+        field({ name: 'origem', label: 'Como chegou (origem)', type: 'select', value: c.origem || '', options: [''].concat(ORIGENS).map((x) => ({ value: x, label: x || '—' })) }) +
+        field({ name: 'cac', label: 'CAC — custo para conquistar (R$)', type: 'number', step: '0.01', min: 0, value: c.cac, hint: 'Anúncios, comissão de indicação, visitas, brindes…' }) +
         field({ name: 'observacoes', label: 'Observações', type: 'textarea', value: c.observacoes, cls: 'spanall' }) + '</div>',
       actions: [{ label: 'Cancelar' }, {
         label: isNew ? 'Criar cliente' : 'Salvar', cls: 'btn-primary', onClick: async (close, root) => {
           const d = formData(root); required(d, [['nome', 'nome']]);
-          const row = { nome: d.nome, empresa: d.empresa || null, documento: d.documento || null, email: d.email || null, telefone: d.telefone || null, cidade: d.cidade || null, status: d.status, observacoes: d.observacoes || null };
+          const row = { nome: d.nome, empresa: d.empresa || null, documento: d.documento || null, email: d.email || null, telefone: d.telefone || null, cidade: d.cidade || null, status: d.status, observacoes: d.observacoes || null, origem: d.origem || null, cac: num(d.cac) };
           if (isNew) await api.insert('gestao_clientes', row); else await api.update('gestao_clientes', c.id, row);
           close(); toast(isNew ? 'Cliente criado' : 'Cliente atualizado'); refresh();
         },
@@ -574,12 +619,22 @@
   function pgCliente(id) {
     const c = byId(S.cli, id);
     if (!c) return page('Cliente', '', '<a class="back" href="#/clientes">' + icon('left') + 'Clientes</a><div class="empty">Cliente não encontrado.</div>');
-    const f = cliFin(c);
+    const f = cliMet(c);
     const lans = S.lan.filter((l) => l.cliente_id === c.id);
     page('Cliente', '<button class="btn" id="edit">' + icon('edit') + 'Editar</button>' + (can('projetos') ? '<button class="btn btn-primary" id="newPrj">' + icon('plus') + 'Novo projeto</button>' : ''),
       '<a class="back" href="#/clientes">' + icon('left') + 'Clientes</a>' +
       '<div class="hero"><span class="avatar" style="width:56px;height:56px;font-size:18px">' + esc(initials(c.nome)) + '</span><div><h2>' + esc(c.nome) + '</h2><div class="meta">' + (c.status === 'ativo' ? '<span class="badge b-ok">Ativo</span>' : '<span class="badge b-gray">Inativo</span>') + esc([c.empresa, c.email, c.telefone, c.cidade].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px">' + kpi('Contratado', money(f.contratado), f.ps.length + ' projetos', 'layers', 'dark') + kpi('Recebido', money(f.recebido), 'Pagamentos confirmados', 'check') + kpi('A receber', money(f.aReceber), f.atraso ? money(f.atraso) + ' em atraso' : 'Em dia', 'clock') + kpi('Em andamento', String(f.ativos), 'Projetos ativos', 'trend', 'lime') + '</div>' +
+      '<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Retorno do cliente</h3><div class="right">' + badge(RET, f.classe) + '</div></div>' +
+      '<div class="kpis">' +
+      kpi('LTV', money(f.ltv), 'Recebido + a receber', 'trend', 'dark') +
+      kpi('Custo de entrega', money(f.custo), f.semCusto ? f.semCusto + ' projeto(s) sem custo informado' : 'Custo dos projetos', 'code') +
+      kpi('CAC', f.cac != null ? money(f.cac) : '—', f.cac != null ? (c.origem ? 'Origem: ' + c.origem : 'Custo de aquisição') : 'Informe em Editar', 'wallet') +
+      kpi('Lucro', money(f.lucro), 'Margem ' + pct(f.margem, 0), 'check', f.lucro < 0 ? '' : 'lime') +
+      kpi('ROI', pct(f.roi, 0), 'Lucro ÷ (custo + CAC)', 'pct') +
+      kpi('LTV : CAC', ratio(f.ltvCac), f.ltvCac == null ? 'Sem CAC informado' : f.ltvCac >= 3 ? 'Saudável' : 'Abaixo de 3x', 'layers') +
+      kpi('Ticket médio', money(f.ticket), f.compras + ' compra(s)', 'wallet') +
+      kpi('Cliente desde', f.desde ? date(f.desde) : '—', f.meses ? f.meses + ' meses' : '', 'clock') + '</div></div>' +
       '<div class="stack"><div class="card"><div class="card-h"><h3>Projetos</h3></div>' + prjTable(f.ps) + '</div>' +
       '<div class="card"><div class="card-h"><h3>Lançamentos financeiros</h3><div class="right"><button class="btn btn-sm btn-primary" id="addLan">' + icon('plus') + 'Lançamento</button></div></div>' + lanTable(lans) + '</div>' +
       (c.observacoes ? '<div class="card"><div class="card-h"><h3>Observações</h3></div><p class="muted" style="margin:0;white-space:pre-line">' + esc(c.observacoes) + '</p></div>' : '') + '</div>');
