@@ -12,7 +12,7 @@
   const PSTCOLOR = { em_andamento: '#9bd31c', futuro: '#2f80ed', pausado: '#f29f4b', finalizado: '#0f1214', encerrado: '#c3c8cf' };
   const PTIPO = { projeto: 'Projeto', upgrade: 'Upgrade / escopo', recorrente: 'Recorrente', sistema_pronto: 'Sistema pronto' };
   const LST = { pago: ['Pago', 'b-ok'], pendente: ['Pendente', 'b-warn'], atrasado: ['Atrasado', 'b-bad'], cancelado: ['Cancelado', 'b-gray'] };
-  const LCAT = { entrada: 'Entrada', parcela: 'Parcela', avista: 'À vista', mensalidade: 'Mensalidade', avulso: 'Avulso', os: 'Ordem de serviço', taxas: 'Taxas de cartão', custo_dev: 'Pagamento de dev', infra: 'Infraestrutura', ferramentas: 'Ferramentas', impostos: 'Impostos', outros: 'Outros' };
+  const LCAT = { entrada: 'Entrada', parcela: 'Parcela', avista: 'À vista', mensalidade: 'Mensalidade', avulso: 'Avulso', os: 'Ordem de serviço', taxas: 'Taxas de cartão', fixas: 'Despesas fixas', custo_dev: 'Pagamento de dev', infra: 'Infraestrutura', ferramentas: 'Ferramentas', impostos: 'Impostos', outros: 'Outros' };
   const OSST = { rascunho: ['Rascunho', 'b-gray'], emitida: ['Emitida', 'b-info'], aprovada: ['Aprovada', 'b-violet'], faturada: ['Faturada', 'b-ok'], cancelada: ['Cancelada', 'b-bad'] };
   const opts = (map, withAll) => (withAll ? [{ value: '', label: withAll }] : []).concat(Object.keys(map).map((k) => ({ value: k, label: Array.isArray(map[k]) ? map[k][0] : map[k] })));
   const badge = (map, k) => { const m = map[k] || [k, 'b-gray']; return '<span class="badge ' + m[1] + '">' + esc(m[0]) + '</span>'; };
