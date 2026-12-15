@@ -137,6 +137,16 @@
     .hp-cta-box p{margin:0;color:#b9c2b5;font-size:15px}
     .hp-cta-box a{display:inline-flex;align-items:center;height:50px;padding:0 24px;border-radius:999px;background:var(--lime);color:var(--ink);font-weight:650;font-size:15px;white-space:nowrap}
 
+    .hp-addon{display:grid;grid-template-columns:auto 1fr auto;gap:24px;align-items:center;border:1px solid var(--line);border-radius:20px;padding:28px 32px;margin-top:28px}
+    .hp-addon .hp-db-ic{background:#ecffc4;border-color:#d8f19a;color:#3d6100}
+    .hp-addon-tag{display:inline-block;font-size:12px;font-weight:600;color:var(--mut);margin-bottom:4px}
+    .hp-addon h3{font-size:18px;margin:0 0 6px;letter-spacing:-.01em}
+    .hp-addon p{margin:0;font-size:14.5px;line-height:1.6;color:var(--mut);max-width:680px}
+    .hp-addon-not{margin-top:10px!important;font-size:13.5px!important;color:var(--ink2)!important;background:var(--soft);border-radius:12px;padding:10px 14px;display:inline-block}
+    .hp-addon-price{text-align:right;white-space:nowrap}
+    .hp-addon-price b{display:block;font-size:30px;font-weight:700;letter-spacing:-.03em;color:var(--ink);line-height:1}
+    .hp-addon-price span{display:block;font-size:13px;color:var(--mut);margin:4px 0 14px}
+    @media (max-width:980px){.hp-addon{grid-template-columns:1fr}.hp-addon-price{text-align:left}}
     @media (max-width:980px){
       .hp-grid{grid-template-columns:1fr;max-width:520px;margin:0 auto}
       .hp-for{min-height:0}
@@ -214,6 +224,20 @@
         </div>
         <p class="hp-terms">Valores em reais. No plano anual o pagamento é feito uma vez por ano.</p>
 
+        <div class="hp-addon">
+          <span class="hp-db-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+          <div>
+            <span class="hp-addon-tag">Opcional · disponível em todos os planos</span>
+            <h3>Segurança extra do servidor</h3>
+            <p>Uma camada adicional de proteção aplicada ao seu servidor: firewall reforçado, bloqueio automático de acessos suspeitos e monitoramento de tentativas de invasão.</p>
+            <p class="hp-addon-not"><strong>Importante:</strong> não inclui auditoria de segurança feita pela equipe e não é suporte técnico. A proteção vale somente para o seu servidor.</p>
+          </div>
+          <div class="hp-addon-price">
+            <b>+ R$ 59</b><span>por mês, somado ao plano</span>
+            <a class="hp-btn" style="padding:0 22px" href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20adicionar%20a%20Seguran%C3%A7a%20Extra%20do%20Servidor%20%28%2B%20R%24%2059/m%C3%AAs%29%20%C3%A0%20minha%20hospedagem." target="_blank" rel="noopener noreferrer">Adicionar ao plano</a>
+          </div>
+        </div>
+
         <div class="hp-db">
           <span class="hp-db-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
           <div class="hp-db-txt">
@@ -244,7 +268,7 @@
         <div class="hp-table-wrap">
           <table class="hp-table">
             <thead><tr><th>Recurso</th><th>Cloud Starter</th><th class="hl">Cloud Business</th><th>Cloud Enterprise</th></tr></thead>
-            <tbody><tr><td>Armazenamento SSD NVMe<small>Espaço em disco</small></td><td>40 GB</td><td class="hl">100 GB</td><td>250 GB</td></tr><tr><td>Memória RAM<small>Reservada para a aplicação</small></td><td>2 GB</td><td class="hl">4 GB</td><td>8 GB</td></tr><tr><td>Processamento<small>vCPUs dedicadas</small></td><td>1 vCPU</td><td class="hl">2 vCPUs</td><td>4 vCPUs</td></tr><tr><td>IP dedicado<small>Endereço exclusivo da aplicação</small></td><td>Compartilhado otimizado</td><td class="hl">Incluso (1 IP)</td><td>Incluso exclusivo (1 IP)</td></tr><tr><td>Domínios personalizados<small>.com, .com.br e outros</small></td><td>Até 5</td><td class="hl">Ilimitados</td><td>Ilimitados + wildcard</td></tr><tr><td>Tráfego de rede<small>Transferência mensal</small></td><td>Ilimitado</td><td class="hl">Ilimitado</td><td>Ilimitado prioritário</td></tr><tr><td>Staging e preview<small>Testes antes da produção</small></td><td>2 ambientes</td><td class="hl">Ilimitados</td><td>Ilimitados com isolamento</td></tr><tr><td>Certificado SSL/TLS<small>Renovação automática</small></td><td>Incluso</td><td class="hl">Incluso</td><td>Incluso wildcard</td></tr><tr><td>Anti-DDoS e WAF<small>Filtragem de tráfego malicioso</small></td><td>Básica</td><td class="hl">Avançada</td><td>Corporativa camada 7</td></tr><tr><td>Banco de dados<small>Conforme o volume do projeto</small></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td class="hl"><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td></tr><tr><td>SLA de uptime<small>Disponibilidade contratual</small></td><td>99,9%</td><td class="hl">99,99%</td><td>99,99% com monitoramento</td></tr><tr><td>Suporte<small>Atendimento técnico Branapi</small></td><td>WhatsApp e e-mail</td><td class="hl">WhatsApp prioritário</td><td>WhatsApp VIP + engenheiro</td></tr></tbody>
+            <tbody><tr><td>Armazenamento SSD NVMe<small>Espaço em disco</small></td><td>40 GB</td><td class="hl">100 GB</td><td>250 GB</td></tr><tr><td>Memória RAM<small>Reservada para a aplicação</small></td><td>2 GB</td><td class="hl">4 GB</td><td>8 GB</td></tr><tr><td>Processamento<small>vCPUs dedicadas</small></td><td>1 vCPU</td><td class="hl">2 vCPUs</td><td>4 vCPUs</td></tr><tr><td>IP dedicado<small>Endereço exclusivo da aplicação</small></td><td>Compartilhado otimizado</td><td class="hl">Incluso (1 IP)</td><td>Incluso exclusivo (1 IP)</td></tr><tr><td>Domínios personalizados<small>.com, .com.br e outros</small></td><td>Até 5</td><td class="hl">Ilimitados</td><td>Ilimitados + wildcard</td></tr><tr><td>Tráfego de rede<small>Transferência mensal</small></td><td>Ilimitado</td><td class="hl">Ilimitado</td><td>Ilimitado prioritário</td></tr><tr><td>Staging e preview<small>Testes antes da produção</small></td><td>2 ambientes</td><td class="hl">Ilimitados</td><td>Ilimitados com isolamento</td></tr><tr><td>Certificado SSL/TLS<small>Renovação automática</small></td><td>Incluso</td><td class="hl">Incluso</td><td>Incluso wildcard</td></tr><tr><td>Anti-DDoS e WAF<small>Filtragem de tráfego malicioso</small></td><td>Básica</td><td class="hl">Avançada</td><td>Corporativa camada 7</td></tr><tr><td>Segurança extra do servidor<small>Opcional, não inclui auditoria nem suporte</small></td><td>+ R$ 59/mês</td><td class="hl">+ R$ 59/mês</td><td>+ R$ 59/mês</td></tr><tr><td>Banco de dados<small>Conforme o volume do projeto</small></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td class="hl"><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td></tr><tr><td>SLA de uptime<small>Disponibilidade contratual</small></td><td>99,9%</td><td class="hl">99,99%</td><td>99,99% com monitoramento</td></tr><tr><td>Suporte<small>Atendimento técnico Branapi</small></td><td>WhatsApp e e-mail</td><td class="hl">WhatsApp prioritário</td><td>WhatsApp VIP + engenheiro</td></tr></tbody>
           </table>
         </div>
       </div>
