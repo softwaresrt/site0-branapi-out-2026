@@ -976,29 +976,74 @@
 
 
   /* ======================= CRM ======================= */
-  const ETAPAS = { lead: ['Lead', '#c3c8cf'], contato: ['Em contato', '#2f80ed'], proposta: ['Proposta enviada', '#6b4de6'], negociacao: ['Negociação', '#f29f4b'], ganho: ['Ganho', '#9bd31c'], perdido: ['Perdido', '#e5527a'] };
+  const ETAPAS = {
+    lead: ['Novo lead', '#9aa3ad'], frio: ['Lead frio', '#7fb3d5'], contato: ['Em contato', '#2f80ed'], analise: ['Em análise', '#6b4de6'],
+    proposta: ['Proposta enviada', '#b44de6'], negociacao: ['Negociação', '#f29f4b'], standby: ['Stand-by', '#c3c8cf'], ganho: ['Ganho', '#9bd31c'], perdido: ['Perdido', '#e5527a'],
+  };
+  const ETAPA_PROB = { lead: 20, frio: 10, contato: 30, analise: 40, proposta: 50, negociacao: 70, standby: 10, ganho: 100, perdido: 0 };
+  const PRODUTOS = ['Gateway de pagamento', 'Plataforma de infoprodutos', 'Loja virtual', 'Sistema base', 'Sistema sob medida', 'CRM / agendamento', 'Site', 'Aplicativo', 'Outro'];
+  const ORIG_OP = ['', 'Indicação', 'Site', 'Instagram', 'WhatsApp', 'Google', 'Tráfego pago', 'Cliente atual', 'Outro'];
+  const MES_C = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const opMes = (o) => String(o.data_lead || o.created_at || '').slice(0, 7);
+  const mesLbl = (ym) => (ym ? MES_C[Number(ym.slice(5, 7)) - 1] + '/' + ym.slice(0, 4) : '—');
+  const opNome = (o) => cliente(o.cliente_id).nome || o.contato_nome || o.empresa || 'Sem contato';
+  function opCard(o) {
+    const late = o.proximo_contato && o.proximo_contato < TODAY && !['ganho', 'perdido'].includes(o.etapa);
+    const vals = [];
+    if (o.valor_estimado != null) vals.push('<b class="num">' + money(o.valor_estimado) + '</b>' + (o.valor_avista != null ? '<span class="small muted">parcelado</span>' : ''));
+    if (o.valor_avista != null) vals.push('<b class="num">' + money(o.valor_avista) + '</b><span class="small muted">à vista</span>');
+    return '<div class="kcard" draggable="true" data-op="' + o.id + '">' +
+      '<div class="kc-top">' + (o.produto ? '<span class="kc-prod">' + esc(o.produto) + '</span>' : '<span class="kc-prod kc-none">Produto a definir</span>') + '<span class="kc-mes" title="Mês em que o lead chegou">' + mesLbl(opMes(o)) + '</span></div>' +
+      '<div class="kc-name">' + esc(opNome(o)) + '</div>' +
+      (o.empresa && o.empresa !== opNome(o) ? '<div class="small muted">' + esc(o.empresa) + '</div>' : '') +
+      (vals.length ? '<div class="kc-vals">' + vals.map((v) => '<div>' + v + '</div>').join('') + '</div>' : '<div class="kc-vals faint small">Sem valor ainda</div>') +
+      (o.condicao_pagamento ? '<div class="kc-cond">' + esc(o.condicao_pagamento) + '</div>' : '') +
+      ((o.proximo_contato || o.contato_telefone || o.projeto_id) ? '<div class="kc-foot">' +
+        (o.proximo_contato ? '<span class="badge ' + (late ? 'b-bad' : 'b-gray') + '">' + icon('clock') + date(o.proximo_contato) + '</span>' : '') +
+        (o.contato_telefone ? '<span class="small muted">' + esc(o.contato_telefone) + '</span>' : '') +
+        (o.projeto_id ? '<a class="small" href="#/projeto/' + o.projeto_id + '">Ver projeto →</a>' : '') + '</div>' : '') +
+      '</div>';
+  }
   function pgCrm() {
-    const q = (ui.crmQ || '').toLowerCase();
-    const list = S.op.filter((o) => !q || (o.titulo + ' ' + (o.contato_nome || '') + ' ' + (cliente(o.cliente_id).nome || '')).toLowerCase().includes(q));
+    const f = ui.crmF || (ui.crmF = { q: '', prod: '', mes: '', fechadas: false });
+    const q = (f.q || '').toLowerCase();
+    let list = S.op.filter((o) => !q || [o.titulo, o.contato_nome, o.empresa, o.produto, o.observacoes, cliente(o.cliente_id).nome].join(' ').toLowerCase().includes(q));
+    if (f.prod) list = list.filter((o) => (o.produto || '') === (f.prod === '_none' ? '' : f.prod));
+    if (f.mes) list = list.filter((o) => opMes(o) === f.mes);
     const abertas = S.op.filter((o) => !['ganho', 'perdido'].includes(o.etapa));
+    const ativas = abertas.filter((o) => !['frio', 'standby'].includes(o.etapa));
     const ganhas = S.op.filter((o) => o.etapa === 'ganho'), perdidas = S.op.filter((o) => o.etapa === 'perdido');
-    const pond = sum(abertas, (o) => (Number(o.valor_estimado) || 0) * (o.probabilidade != null ? o.probabilidade : 50) / 100);
+    const valor = (o) => Number(o.valor_estimado != null ? o.valor_estimado : o.valor_avista) || 0;
+    const pond = sum(abertas, (o) => valor(o) * (o.probabilidade != null ? o.probabilidade : ETAPA_PROB[o.etapa]) / 100);
+    const meses = Array.from(new Set(S.op.map(opMes).filter(Boolean))).sort().reverse();
+    const prods = Array.from(new Set(S.op.map((o) => o.produto).filter(Boolean))).sort();
+    const cols = Object.keys(ETAPAS).filter((k) => f.fechadas || !['ganho', 'perdido'].includes(k));
     const col = (k) => {
-      const items = list.filter((o) => o.etapa === k);
-      return '<div class="kcol" data-col="' + k + '"><div class="kcol-h"><i style="background:' + ETAPAS[k][1] + '"></i>' + ETAPAS[k][0] + '<span class="count">' + items.length + '</span><span class="kcol-v num">' + moneyShort(sum(items, (o) => o.valor_estimado)) + '</span></div><div class="kcol-b">' +
-        (items.map((o) => { const c = cliente(o.cliente_id); const late = o.proximo_contato && o.proximo_contato < TODAY && !['ganho', 'perdido'].includes(o.etapa);
-          return '<div class="kcard" draggable="true" data-op="' + o.id + '"><b>' + esc(o.titulo) + '</b><div class="small muted">' + esc(c.nome || o.contato_nome || 'Sem contato') + (o.origem ? ' · ' + esc(o.origem) : '') + '</div><div class="row" style="justify-content:space-between;margin-top:10px;gap:6px"><b class="num">' + (o.valor_estimado != null ? money(o.valor_estimado) : '—') + '</b>' + (o.proximo_contato ? '<span class="badge ' + (late ? 'b-bad' : 'b-gray') + '">' + icon('clock') + date(o.proximo_contato) + '</span>' : '') + '</div>' + (o.projeto_id ? '<a class="small" href="#/projeto/' + o.projeto_id + '">Ver projeto →</a>' : '') + '</div>'; }).join('') || '<div class="kempty">Arraste aqui</div>') + '</div></div>';
+      const items = list.filter((o) => o.etapa === k).sort((a, b) => (opMes(b) + (b.updated_at || '')).localeCompare(opMes(a) + (a.updated_at || '')));
+      return '<div class="kcol" data-col="' + k + '"><div class="kcol-h"><i style="background:' + ETAPAS[k][1] + '"></i><span class="kcol-t">' + ETAPAS[k][0] + '</span><span class="count">' + items.length + '</span>' +
+        '<span class="kcol-v num">' + (sum(items, valor) ? moneyShort(sum(items, valor)) : '') + '</span></div><div class="kcol-b">' + (items.map(opCard).join('') || '<div class="kempty">Arraste para cá</div>') + '</div></div>';
     };
-    page('CRM', '<button class="btn btn-primary" id="newOp">' + icon('plus') + 'Nova oportunidade</button>',
-      '<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px">' +
-      kpi('Oportunidades abertas', String(abertas.length), money(sum(abertas, (o) => o.valor_estimado)) + ' em negociação', 'funnel', 'dark') +
-      kpi('Previsão ponderada', money(pond), 'Valor × probabilidade', 'trend') +
-      kpi('Ganhas', String(ganhas.length), money(sum(ganhas, (o) => o.valor_estimado)), 'check') +
-      kpi('Taxa de conversão', ganhas.length + perdidas.length ? pct((ganhas.length / (ganhas.length + perdidas.length)) * 100) : '—', perdidas.length + ' perdida(s)', 'pct', 'lime') + '</div>' +
-      '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" id="q" placeholder="Buscar oportunidade ou contato" value="' + esc(ui.crmQ || '') + '"></div><div class="right small muted" style="align-self:center">Arraste os cards entre as etapas · clique para editar</div></div>' +
-      '<div class="kanban">' + Object.keys(ETAPAS).map(col).join('') + '</div>');
+    page('CRM', '<button class="btn btn-primary" id="newOp">' + icon('plus') + 'Novo lead</button>',
+      '<div class="kpis" style="margin-bottom:20px">' +
+      kpi('Leads abertos', String(abertas.length), ativas.length + ' ativos · ' + (abertas.length - ativas.length) + ' frios ou em stand-by', 'funnel', 'dark') +
+      kpi('Em negociação', money(sum(S.op.filter((o) => ['proposta', 'negociacao'].includes(o.etapa)), valor)), S.op.filter((o) => ['proposta', 'negociacao'].includes(o.etapa)).length + ' com proposta', 'wallet') +
+      kpi('Previsão ponderada', money(pond), 'Valor × chance de fechar', 'trend') +
+      kpi('Ganhos', String(ganhas.length), money(sum(ganhas, valor)), 'check') +
+      kpi('Taxa de conversão', ganhas.length + perdidas.length ? pct((ganhas.length / (ganhas.length + perdidas.length)) * 100) : '—', perdidas.length + ' perdido(s)', 'pct', 'lime') + '</div>' +
+      '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" id="q" placeholder="Buscar lead, empresa ou produto" value="' + esc(f.q || '') + '"></div>' +
+      '<select class="input" id="fprod"><option value="">Todos os produtos</option>' + prods.map((p) => '<option' + (f.prod === p ? ' selected' : '') + '>' + esc(p) + '</option>').join('') + '<option value="_none"' + (f.prod === '_none' ? ' selected' : '') + '>Produto a definir</option></select>' +
+      '<select class="input" id="fmes"><option value="">Todos os meses</option>' + meses.map((m) => '<option value="' + m + '"' + (f.mes === m ? ' selected' : '') + '>Leads de ' + mesLbl(m) + '</option>').join('') + '</select>' +
+      '<label class="check-inline"><input type="checkbox" id="ffech"' + (f.fechadas ? ' checked' : '') + '> Mostrar ganhos e perdidos</label>' +
+      ((f.q || f.prod || f.mes) ? '<button class="btn btn-ghost btn-sm" id="clrO">Limpar filtros</button>' : '') +
+      '<div class="right small muted" style="align-self:center">' + list.filter((o) => cols.includes(o.etapa)).length + ' leads · arraste os cards entre as etapas</div></div>' +
+      '<div class="kboard"><div class="kanban2" style="grid-template-columns:repeat(' + cols.length + ',264px)">' + cols.map(col).join('') + '</div></div>');
     $('#newOp').onclick = () => formOp();
-    $('#q').oninput = debounce(() => { ui.crmQ = $('#q').value; saveUi(); render(); const i = $('#q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+    const keep = () => { saveUi(); render(); };
+    $('#q').oninput = debounce(() => { f.q = $('#q').value; keep(); const i = $('#q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+    $('#fprod').onchange = () => { f.prod = $('#fprod').value; keep(); };
+    $('#fmes').onchange = () => { f.mes = $('#fmes').value; keep(); };
+    $('#ffech').onchange = () => { f.fechadas = $('#ffech').checked; keep(); };
+    if ($('#clrO')) $('#clrO').onclick = () => { Object.assign(f, { q: '', prod: '', mes: '' }); keep(); };
     $$('.kcard').forEach((c) => {
       c.addEventListener('click', (e) => { if (e.target.closest('a')) return; formOp(byId(S.op, c.dataset.op)); });
       c.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', c.dataset.op); c.classList.add('drag'); });
@@ -1011,45 +1056,52 @@
         e.preventDefault(); col.classList.remove('over');
         const o = byId(S.op, e.dataTransfer.getData('text/plain')); const et = col.dataset.col;
         if (!o || o.etapa === et) return;
-        try { await api.update('gestao_oportunidades', o.id, { etapa: et }); o.etapa = et; toast('Movido para ' + ETAPAS[et][0]); if (et === 'ganho' && !o.projeto_id) ganhoProjeto(o); else refresh(); } catch (err) { toast(err.message, true); }
+        const ch = { etapa: et, probabilidade: ETAPA_PROB[et] };
+        try { await api.update('gestao_oportunidades', o.id, ch); Object.assign(o, ch); toast('Movido para ' + ETAPAS[et][0]); if (et === 'ganho' && !o.projeto_id) ganhoProjeto(o); else refresh(); } catch (err) { toast(err.message, true); }
       });
     });
   }
   function ganhoProjeto(o) {
     modal({
-      title: 'Oportunidade ganha 🎉', body: '<p style="margin:0" class="muted">Quer criar o projeto de <b>' + esc(o.titulo) + '</b> agora? ' + (o.cliente_id ? '' : 'O contato será cadastrado como cliente.') + '</p>',
+      title: 'Lead ganho 🎉', body: '<p style="margin:0" class="muted">Quer criar o projeto de <b>' + esc(o.titulo) + '</b> agora? ' + (o.cliente_id ? '' : 'O contato será cadastrado como cliente.') + '</p>',
       actions: [{ label: 'Agora não', onClick: (c) => { c(); refresh(); } }, {
         label: 'Criar projeto', cls: 'btn-primary', onClick: async (close) => {
           let cid = o.cliente_id;
-          if (!cid) { const c = await api.insert('gestao_clientes', { nome: o.contato_nome || o.titulo, email: o.contato_email || null, telefone: o.contato_telefone || null, status: 'ativo' }); cid = c.id; await api.update('gestao_oportunidades', o.id, { cliente_id: cid }); }
+          if (!cid) { const c = await api.insert('gestao_clientes', { nome: o.contato_nome || o.empresa || o.titulo, empresa: o.empresa || null, email: o.contato_email || null, telefone: o.contato_telefone || null, origem: o.origem || null, status: 'ativo' }); cid = c.id; await api.update('gestao_oportunidades', o.id, { cliente_id: cid }); }
           close(); await loadAll(); render();
-          formProjeto(null, { cliente_id: cid, nome: o.titulo, valor_total: o.valor_estimado, descricao: o.observacoes, _op: o.id });
+          formProjeto(null, { cliente_id: cid, nome: o.titulo, valor_total: o.valor_estimado != null ? o.valor_estimado : o.valor_avista, descricao: [o.condicao_pagamento, o.observacoes].filter(Boolean).join('\n'), _op: o.id });
         },
       }],
     });
   }
   function formOp(o) {
-    const isNew = !o; o = o || { etapa: 'lead', probabilidade: 30 };
+    const isNew = !o; o = o || { etapa: 'lead', probabilidade: ETAPA_PROB.lead, data_lead: TODAY.slice(0, 7) + '-01' };
+    const prodOpts = [''].concat(PRODUTOS, o.produto && !PRODUTOS.includes(o.produto) ? [o.produto] : []);
     modal({
-      title: isNew ? 'Nova oportunidade' : 'Editar oportunidade', wide: true,
-      body: '<div class="grid g2">' + field({ name: 'titulo', label: 'O que está sendo vendido', value: o.titulo, required: true, cls: 'spanall', placeholder: 'Ex.: App de agendamento para clínica' }) +
-        field({ name: 'cliente_id', label: 'Cliente já cadastrado', type: 'select', value: o.cliente_id, options: [{ value: '', label: 'Novo contato (preencha abaixo)' }].concat(S.cli.map((c) => ({ value: c.id, label: c.nome }))) }) +
-        field({ name: 'contato_nome', label: 'Nome do contato', value: o.contato_nome }) +
+      title: isNew ? 'Novo lead' : 'Editar lead', wide: true,
+      body: '<div class="grid g2">' + field({ name: 'titulo', label: 'O que está sendo vendido', value: o.titulo, required: true, cls: 'spanall', placeholder: 'Ex.: Gateway de pagamento — Fulano' }) +
+        field({ name: 'produto', label: 'Produto', type: 'select', value: o.produto || '', options: prodOpts.map((x) => ({ value: x, label: x || 'A definir' })) }) +
+        field({ name: 'cliente_id', label: 'Cliente já cadastrado', type: 'select', value: o.cliente_id, options: [{ value: '', label: 'Não é cliente ainda' }].concat(S.cli.map((c) => ({ value: c.id, label: c.nome }))) }) +
+        field({ name: 'contato_nome', label: 'Nome do contato', value: o.contato_nome }) + field({ name: 'empresa', label: 'Empresa', value: o.empresa }) +
         field({ name: 'contato_telefone', label: 'Telefone / WhatsApp', value: o.contato_telefone }) + field({ name: 'contato_email', label: 'E-mail', type: 'email', value: o.contato_email }) +
         '</div><div class="grid g4" style="margin-top:14px">' +
         field({ name: 'etapa', label: 'Etapa', type: 'select', value: o.etapa, options: Object.keys(ETAPAS).map((k) => ({ value: k, label: ETAPAS[k][0] })) }) +
-        field({ name: 'valor_estimado', label: 'Valor estimado (R$)', type: 'number', step: '0.01', min: 0, value: o.valor_estimado }) +
-        field({ name: 'probabilidade', label: 'Chance de fechar (%)', type: 'number', min: 0, step: 5, value: o.probabilidade }) +
+        field({ name: 'data_lead', label: 'Mês do lead', type: 'month', value: String(o.data_lead || '').slice(0, 7) }) +
+        field({ name: 'probabilidade', label: 'Chance de fechar (%)', type: 'number', min: 0, max: 100, step: 5, value: o.probabilidade }) +
         field({ name: 'proximo_contato', label: 'Próximo contato', type: 'date', value: o.proximo_contato }) +
-        field({ name: 'origem', label: 'Origem', type: 'select', value: o.origem || '', cls: 'span2', options: ['', 'Indicação', 'Site', 'Instagram', 'WhatsApp', 'Google', 'Cliente atual', 'Outro'].map((x) => ({ value: x, label: x || '—' })) }) +
-        field({ name: 'motivo_perda', label: 'Motivo da perda', value: o.motivo_perda, cls: 'span2' }) +
+        field({ name: 'valor_estimado', label: 'Valor parcelado (R$)', type: 'number', step: '0.01', min: 0, value: o.valor_estimado }) +
+        field({ name: 'valor_avista', label: 'Valor à vista (R$)', type: 'number', step: '0.01', min: 0, value: o.valor_avista }) +
+        field({ name: 'condicao_pagamento', label: 'Condição de pagamento', value: o.condicao_pagamento, cls: 'span2', placeholder: 'Ex.: entrada de 50% + 2 parcelas' }) +
+        field({ name: 'origem', label: 'Origem', type: 'select', value: o.origem || '', cls: 'span2', options: ORIG_OP.map((x) => ({ value: x, label: x || '—' })) }) +
+        field({ name: 'motivo_perda', label: 'Motivo da perda / stand-by', value: o.motivo_perda, cls: 'span2' }) +
         field({ name: 'observacoes', label: 'Anotações', type: 'textarea', value: o.observacoes, cls: 'spanall' }) + '</div>',
-      actions: (isNew ? [] : [{ label: icon('trash') + 'Excluir', cls: 'btn-danger left', onClick: async (close) => { if (!(await confirmBox('Excluir oportunidade', 'Excluir <b>' + esc(o.titulo) + '</b>?'))) return; await api.remove('gestao_oportunidades', o.id); close(); toast('Oportunidade excluída'); refresh(); } }]).concat([{ label: 'Cancelar' }, {
+      onOpen: (root) => { const et = $('[name="etapa"]', root), pr = $('[name="probabilidade"]', root); et.addEventListener('change', () => { pr.value = ETAPA_PROB[et.value]; }); },
+      actions: (isNew ? [] : [{ label: icon('trash') + 'Excluir', cls: 'btn-danger left', onClick: async (close) => { if (!(await confirmBox('Excluir lead', 'Excluir <b>' + esc(o.titulo) + '</b>?'))) return; await api.remove('gestao_oportunidades', o.id); close(); toast('Lead excluído'); refresh(); } }]).concat([{ label: 'Cancelar' }, {
         label: 'Salvar', cls: 'btn-primary', onClick: async (close, root) => {
           const d = formData(root); required(d, [['titulo', 'título']]);
-          const row = { titulo: d.titulo, cliente_id: d.cliente_id || null, contato_nome: d.contato_nome || null, contato_telefone: d.contato_telefone || null, contato_email: d.contato_email || null, etapa: d.etapa, valor_estimado: num(d.valor_estimado), probabilidade: num(d.probabilidade), proximo_contato: d.proximo_contato || null, origem: d.origem || null, motivo_perda: d.motivo_perda || null, observacoes: d.observacoes || null };
+          const row = { titulo: d.titulo, produto: d.produto || null, cliente_id: d.cliente_id || null, contato_nome: d.contato_nome || null, empresa: d.empresa || null, contato_telefone: d.contato_telefone || null, contato_email: d.contato_email || null, etapa: d.etapa, data_lead: d.data_lead ? d.data_lead + '-01' : null, valor_estimado: num(d.valor_estimado), valor_avista: num(d.valor_avista), condicao_pagamento: d.condicao_pagamento || null, probabilidade: num(d.probabilidade), proximo_contato: d.proximo_contato || null, origem: d.origem || null, motivo_perda: d.motivo_perda || null, observacoes: d.observacoes || null };
           const saved = isNew ? await api.insert('gestao_oportunidades', row) : await api.update('gestao_oportunidades', o.id, row);
-          close(); toast('Oportunidade salva');
+          close(); toast('Lead salvo');
           if (row.etapa === 'ganho' && o.etapa !== 'ganho' && !saved.projeto_id) { await loadAll(); ganhoProjeto(saved); } else refresh();
         },
       }]),
