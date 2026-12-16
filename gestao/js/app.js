@@ -651,7 +651,8 @@
       const hist = new Set(S.eq.filter((e) => e.desenvolvedor_id === d.id).map((e) => e.projeto_id)).size;
       const venda = devVenda(d);
       return '<tr><td><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="avatar">' + esc(initials(d.nome)) + '</span><div><div class="cell-main">' + esc(d.nome) + '</div><div class="cell-sub">' + esc([d.especialidade, d.email].filter(Boolean).join(' · ') || '—') + '</div></div></div></td>' +
-        '<td class="r num">' + (d.custo_hora != null ? money(d.custo_hora) : '<span class="badge b-warn">definir</span>') + '</td><td class="r num">' + pct(d.margem_percent, 1) + '</td><td class="r num"><b>' + (venda != null ? money(venda) : '—') + '</b></td>' +
+        '<td class="r num"><b>' + (d.fixo_mensal != null ? money(d.fixo_mensal) : '<span class="faint">—</span>') + '</b></td>' +
+        '<td class="r num">' + (d.custo_hora != null ? money(d.custo_hora) : '<span class="faint">—</span>') + '</td><td class="r num">' + pct(d.margem_percent, 1) + '</td><td class="r num"><b>' + (venda != null ? money(venda) : '—') + '</b></td>' +
         '<td class="r num">' + (venda != null ? money(venda - d.custo_hora) : '—') + '</td>' +
         '<td>' + (ativos.length ? ativos.map((p) => '<a class="tag" style="text-decoration:none;margin:2px" href="#/projeto/' + p.id + '">' + esc(p.nome) + '</a>').join('') : '<span class="faint">—</span>') + '<div class="cell-sub">' + hist + ' projeto(s) no histórico</div></td>' +
         '<td>' + (d.ativo ? '<span class="badge b-ok">Ativo</span>' : '<span class="badge b-gray">Inativo</span>') + '</td>' +
@@ -661,10 +662,11 @@
     page('Desenvolvedores', '<button class="btn btn-primary" id="newDev">' + icon('plus') + 'Novo desenvolvedor</button>',
       '<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px">' +
       kpi('Desenvolvedores', String(S.dev.length), S.dev.filter((d) => d.ativo).length + ' ativos', 'code', 'dark') +
+      kpi('Fixo mensal da equipe', money(sum(S.dev.filter((d) => d.ativo), (d) => d.fixo_mensal)), 'Soma dos devs ativos', 'wallet') +
       kpi('Custo médio/h', comCusto.length ? money(sum(comCusto, (d) => d.custo_hora) / comCusto.length) : '—', comCusto.length + ' com custo definido', 'wallet') +
       kpi('Valor médio/h Branapi', comCusto.length ? money(sum(comCusto, (d) => devVenda(d)) / comCusto.length) : '—', 'Custo + margem', 'trend') +
       kpi('Margem média', S.dev.length ? pct(sum(S.dev, (d) => d.margem_percent) / S.dev.length, 1) : '—', 'Sobre o custo/h', 'pct', 'lime') + '</div>' +
-      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Desenvolvedor</th><th class="r">Custo/h</th><th class="r">Margem</th><th class="r">Valor/h Branapi</th><th class="r">Ganho/h</th><th>Projetos atuais</th><th>Status</th><th></th></tr></thead><tbody>' + (rows || emptyRow(8, 'Nenhum desenvolvedor.')) + '</tbody></table></div>');
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Desenvolvedor</th><th class="r">Fixo mensal</th><th class="r">Custo/h</th><th class="r">Margem</th><th class="r">Valor/h Branapi</th><th class="r">Ganho/h</th><th>Projetos atuais</th><th>Status</th><th></th></tr></thead><tbody>' + (rows || emptyRow(9, 'Nenhum desenvolvedor.')) + '</tbody></table></div>');
     $('#newDev').onclick = () => formDev();
     $$('[data-edev]').forEach((b) => (b.onclick = () => formDev(byId(S.dev, b.dataset.edev))));
     $$('[data-ddev]').forEach((b) => (b.onclick = async () => {
@@ -681,6 +683,7 @@
       body: '<div class="grid g2">' + field({ name: 'nome', label: 'Nome', value: d.nome, required: true, cls: 'spanall' }) +
         field({ name: 'especialidade', label: 'Especialidade', value: d.especialidade, placeholder: 'Full-stack, Mobile, Front-end…' }) + field({ name: 'email', label: 'E-mail', type: 'email', value: d.email }) +
         field({ name: 'telefone', label: 'Telefone', value: d.telefone }) + field({ name: 'pix', label: 'Chave PIX', value: d.pix }) +
+        field({ name: 'fixo_mensal', label: 'Fixo mensal (R$)', type: 'number', step: '0.01', min: 0, value: d.fixo_mensal, hint: 'Valor fixo pago todo mês', cls: 'spanall' }) +
         field({ name: 'custo_hora', label: 'Custo da hora (R$)', type: 'number', step: '0.01', min: 0, value: d.custo_hora, hint: 'Quanto pagamos ao dev por hora' }) +
         field({ name: 'margem_percent', label: 'Margem Branapi (%)', type: 'number', step: '0.1', min: 0, value: d.margem_percent, hint: 'Somada ao custo para o valor/h de venda' }) +
         '<div class="field spanall"><div class="plan-box" id="calc"></div></div>' +
@@ -693,7 +696,7 @@
       actions: [{ label: 'Cancelar' }, {
         label: 'Salvar', cls: 'btn-primary', onClick: async (close, root) => {
           const x = formData(root); required(x, [['nome', 'nome']]);
-          const row = { nome: x.nome, especialidade: x.especialidade || null, email: x.email || null, telefone: x.telefone || null, pix: x.pix || null, custo_hora: num(x.custo_hora), margem_percent: num(x.margem_percent) || 0, observacoes: x.observacoes || null, ativo: x.ativo };
+          const row = { nome: x.nome, especialidade: x.especialidade || null, email: x.email || null, telefone: x.telefone || null, pix: x.pix || null, fixo_mensal: num(x.fixo_mensal), custo_hora: num(x.custo_hora), margem_percent: num(x.margem_percent) || 0, observacoes: x.observacoes || null, ativo: x.ativo };
           if (isNew) await api.insert('gestao_desenvolvedores', row); else await api.update('gestao_desenvolvedores', d.id, row);
           close(); toast('Desenvolvedor salvo'); refresh();
         },
