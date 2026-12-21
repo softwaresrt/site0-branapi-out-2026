@@ -21,6 +21,29 @@ const genToken = () => {
 const isMissingColErr = (err: any) =>
   !!err && (err.code === "PGRST204" || err.code === "42703" || /column .* does not exist|schema cache/i.test(err.message ?? ""));
 
+const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+const SITE_PATH_RE = /^\/[A-Za-z0-9._\/-]{1,200}$/;
+
+// Domínios/projetos hospedados no servidor: [{ domain, path, label }]
+function sitesField(v: unknown) {
+  if (!Array.isArray(v)) return [];
+  const out: { domain: string; path: string | null; label: string | null }[] = [];
+  const seen = new Set<string>();
+  for (const s of v.slice(0, 30)) {
+    const domain = str((s as any)?.domain, 255).toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (!domain) continue;
+    if (!DOMAIN_RE.test(domain)) throw new Error(`Domínio inválido: ${domain}`);
+    if (seen.has(domain)) continue;
+    const path = str((s as any)?.path, 200).replace(/\/+$/, "");
+    if (path && (!SITE_PATH_RE.test(path) || path.includes(".."))) {
+      throw new Error(`Pasta inválida para ${domain}: use o caminho no servidor, ex: /opt/projeto.`);
+    }
+    seen.add(domain);
+    out.push({ domain, path: path || null, label: str((s as any)?.label, 80) || null });
+  }
+  return out;
+}
+
 function serverFields(b: any, partial = false) {
   const f: Record<string, unknown> = {};
   const set = (k: string, v: unknown) => { if (!partial || b[k] !== undefined) f[k] = v; };
@@ -36,6 +59,7 @@ function serverFields(b: any, partial = false) {
   set("public_address", str(b.public_address, 255) || null);
   set("domain_name", str(b.domain_name, 255) || null);
   set("dns_instructions", str(b.dns_instructions, 2000) || null);
+  if (!partial || b.sites !== undefined) f.sites = sitesField(b.sites);
   set("notes", str(b.notes, 2000) || null);
   if (!partial || b.status !== undefined) f.status = STATUS.includes(b.status) ? b.status : "active";
   if (!partial || b.expires_at !== undefined) {
@@ -88,8 +112,9 @@ async function saveServerRow(db: any, serverId: string | null, userId: string, f
     const stripped = { ...fields };
     delete stripped.domain_name;
     delete stripped.dns_instructions;
+    delete stripped.sites;
     res = await exec(stripped);
-    if (!res.error) return { data: res.data, warning: "Atualize o SQL supabase/cloud.sql para salvar domínio/DNS." };
+    if (!res.error) return { data: res.data, warning: "Aplique o SQL supabase/cloud_sites.sql para salvar os domínios do servidor." };
   }
   if (res.error) {
     console.error("saveServerRow error:", res.error);

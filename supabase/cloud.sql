@@ -104,6 +104,8 @@ CREATE INDEX IF NOT EXISTS idx_cloud_servers_expires ON public.cloud_servers (ex
 -- Migração idempotente para colunas de domínio
 ALTER TABLE public.cloud_servers ADD COLUMN IF NOT EXISTS domain_name VARCHAR(255);
 ALTER TABLE public.cloud_servers ADD COLUMN IF NOT EXISTS dns_instructions TEXT;
+-- Vários domínios/projetos por servidor (ver também supabase/cloud_sites.sql)
+ALTER TABLE public.cloud_servers ADD COLUMN IF NOT EXISTS sites JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 DROP TRIGGER IF EXISTS trigger_cloud_servers_updated_at ON public.cloud_servers;
 CREATE TRIGGER trigger_cloud_servers_updated_at
@@ -172,6 +174,7 @@ CREATE TABLE IF NOT EXISTS public.cloud_server_metrics (
 );
 CREATE INDEX IF NOT EXISTS idx_cloud_server_metrics_server_time
     ON public.cloud_server_metrics (server_id, collected_at DESC);
+ALTER TABLE public.cloud_server_metrics ADD COLUMN IF NOT EXISTS sites JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.cloud_server_metrics ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cloud_server_metrics FROM anon, authenticated;
 

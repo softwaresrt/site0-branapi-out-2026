@@ -76,6 +76,7 @@
       '<div class="grid3"><div class="field"><label for="sV">vCPU (Processador)</label><input class="input" id="sV" type="number" min="1" step="1" value="2"></div><div class="field"><label for="sR">RAM (GB)</label><input class="input" id="sR" type="number" min="0.5" step="any" value="4"></div><div class="field"><label for="sD">Disco (GB)</label><input class="input" id="sD" type="number" min="1" step="1" value="100"></div></div>' +
       '<div class="grid3"><div class="field"><label for="sT">Tráfego (GB/mês)</label><input class="input" id="sT" type="number" min="0" step="1" value="2000"><span class="hint">0 = Ilimitado</span></div><div class="field"><label for="sG">Região</label><input class="input" id="sG" maxlength="80" value="Brasil"></div><div class="field"><label for="sO">Sistema Operacional</label><input class="input" id="sO" maxlength="80" value="Ubuntu 24.04 LTS"></div></div>' +
       '<div class="grid2"><div class="field"><label for="sA">Endereço de acesso (IP ou host)</label><input class="input mono" id="sA" maxlength="255" placeholder="ex: 185.190.22.40 ou srv.branapi.com"><span class="hint">O cliente verá este endereço para conectar/apontar DNS.</span></div><div class="field"><label for="sDomain">Domínio do cliente (Apontamento DNS)</label><input class="input mono" id="sDomain" maxlength="255" placeholder="ex: meusite.com.br"><span class="hint">Domínio que o cliente usará no servidor.</span></div></div>' +
+      '<div class="field"><label>Domínios / projetos neste servidor</label><div id="sSites" class="sites-edit"></div><button type="button" class="btn btn-sm" id="sSiteAdd">+ Adicionar domínio</button><span class="hint">Todos aparecem no painel do cliente, cada um com o seu consumo. Informe a <b>pasta do projeto no servidor</b> (ex: <span class="mono">/opt/movva</span>) para medir CPU, RAM e disco daquele projeto. Sem pasta, o domínio aparece sem consumo.</span></div>' +
       '<div class="field"><label for="sDns">Instruções / Registros adicionais de DNS (opcional)</label><textarea class="input mono" id="sDns" maxlength="2000" placeholder="Ex: Nameservers ns1.branapi.com / ns2.branapi.com ou orientações específicas para o cliente..."></textarea></div>' +
       '<div class="field"><label for="sS">Situação</label><select class="input" id="sS"><option value="active">Ativo</option><option value="provisioning">Em preparação</option><option value="suspended">Suspenso</option><option value="expired">Vencido</option></select></div>' +
       '<div class="grid2"><div class="field"><label for="sStarts">Data de início (contratação)</label><input class="input" id="sStarts" type="date" required></div><div class="field"><label for="sE">Data de vencimento (prazo)</label><input class="input" id="sE" type="date" required></div></div>' +
@@ -323,6 +324,39 @@
   }
 
   let editing = null;
+  /* ----- Domínios / projetos do servidor ----- */
+  function siteRow(x) {
+    const r = document.createElement('div');
+    r.className = 'site-row';
+    r.innerHTML =
+      '<input class="input mono" data-k="domain" maxlength="255" placeholder="dominio.com.br" aria-label="Domínio">' +
+      '<input class="input mono" data-k="path" maxlength="200" placeholder="/opt/projeto" aria-label="Pasta no servidor">' +
+      '<input class="input" data-k="label" maxlength="80" placeholder="Nome (opcional)" aria-label="Nome do projeto">' +
+      '<button type="button" class="btn btn-sm" data-rm aria-label="Remover domínio">×</button>';
+    r.querySelector('[data-k="domain"]').value = (x && x.domain) || '';
+    r.querySelector('[data-k="path"]').value = (x && x.path) || '';
+    r.querySelector('[data-k="label"]').value = (x && x.label) || '';
+    r.querySelector('[data-rm]').addEventListener('click', () => r.parentNode.removeChild(r));
+    return r;
+  }
+  function renderSites(list) {
+    const box = $('#sSites');
+    box.innerHTML = '';
+    (list || []).forEach((x) => box.appendChild(siteRow(x)));
+  }
+  function readSites() {
+    return Array.from(document.querySelectorAll('#sSites .site-row')).map((r) => ({
+      domain: r.querySelector('[data-k="domain"]').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''),
+      path: r.querySelector('[data-k="path"]').value.trim(),
+      label: r.querySelector('[data-k="label"]').value.trim()
+    })).filter((x) => x.domain);
+  }
+  $('#sSiteAdd').addEventListener('click', () => {
+    const r = siteRow(null);
+    $('#sSites').appendChild(r);
+    r.querySelector('input').focus();
+  });
+
   function openServer(s, userId) {
     editing = s || null;
     $('#mS').innerHTML = '';
@@ -360,6 +394,7 @@
     v('sA', s ? s.public_address : '');
     v('sDomain', s ? s.domain_name : '');
     v('sDns', s ? s.dns_instructions : '');
+    renderSites(s && Array.isArray(s.sites) && s.sites.length ? s.sites : (s && s.domain_name ? [{ domain: s.domain_name, path: '', label: '' }] : []));
     v('sS', s ? s.status : 'active');
 
     const todayStr = fmtInputDate(new Date().toISOString());
@@ -408,6 +443,8 @@
     if (!isFinite(disk) || disk < 1) return say($('#mS'), 'Informe o tamanho do disco em GB (mínimo 1).', $('#mSFoot'));
     if (!isFinite(traffic) || traffic < 0) return say($('#mS'), 'Informe um valor válido de tráfego (0 para ilimitado).', $('#mSFoot'));
     if (!isFinite(mult) || mult < 0.1 || mult > 20) return say($('#mS'), 'Informe um multiplicador válido (ex: 2).', $('#mSFoot'));
+    const badPath = readSites().find((x) => x.path && !/^\/[A-Za-z0-9._\/-]+$/.test(x.path));
+    if (badPath) return say($('#mS'), 'Pasta inválida para ' + badPath.domain + ': use o caminho no servidor, ex: /opt/projeto.', $('#mSFoot'));
     if (!startsVal) return say($('#mS'), 'Informe a data de início da contratação.', $('#mSFoot'));
     if (!expiresVal) return say($('#mS'), 'Informe a data de vencimento (prazo).', $('#mSFoot'));
 
@@ -426,6 +463,7 @@
       public_address: $('#sA').value.trim(),
       domain_name: $('#sDomain').value.trim() || null,
       dns_instructions: $('#sDns').value.trim() || null,
+      sites: readSites(),
       status: $('#sS').value,
       starts_at: startsVal + 'T12:00:00-03:00',
       expires_at: expiresVal + 'T18:00:00-03:00',

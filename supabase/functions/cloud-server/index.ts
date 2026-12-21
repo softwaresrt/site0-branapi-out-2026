@@ -85,6 +85,31 @@ function applyMultiplier(m: Metrics, server: any, mult: number): Metrics {
   };
 }
 
+// Consumo por projeto/domínio: cada domínio cadastrado pelo admin aponta para uma
+// pasta do servidor; o agente mede CPU, RAM e disco de cada pasta. Só o consumo é
+// multiplicado — os recursos do plano (vCPU, RAM, disco) continuam os reais do plano.
+function siteUsage(server: any, latest: any, mult: number) {
+  const defs = Array.isArray(server?.sites) ? server.sites : [];
+  if (!defs.length) return [];
+  const raw = Array.isArray(latest?.sites) ? latest.sites : [];
+  const f = isFinite(mult) && mult > 0 ? mult : 2;
+  const planRamMb = server.ram_gb ? Math.round(Number(server.ram_gb) * 1024) : 0;
+  const planDiskGb = server.disk_gb ? Number(server.disk_gb) : 0;
+  return defs.map((d: any) => {
+    const u = d?.path ? raw.find((r: any) => r?.path === d.path) : null;
+    const ram = u ? Math.round(Number(u.ram_mb ?? 0) * f) : null;
+    const disk = u ? Number((Number(u.disk_gb ?? 0) * f).toFixed(2)) : null;
+    return {
+      domain: String(d?.domain ?? ""),
+      label: d?.label ? String(d.label) : null,
+      measured: !!u,
+      cpu_pct: u ? Math.min(100, Number((Number(u.cpu_pct ?? 0) * f).toFixed(1))) : null,
+      ram_mb: ram == null ? null : planRamMb ? Math.min(planRamMb, ram) : ram,
+      disk_gb: disk == null ? null : planDiskGb ? Math.min(planDiskGb, disk) : disk,
+    };
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
   if (req.method !== "POST") return fail(req, 405, "Método não permitido.");
@@ -98,11 +123,13 @@ Deno.serve(async (req) => {
   if (!UUID_RE.test(serverId)) return fail(req, 400, "Servidor inválido.");
 
   // Quem decide se o servidor é do usuário é a RLS (cliente lê próprios servidores).
-  const { data: server } = await userClient(req)
-    .from("cloud_servers")
-    .select("id,user_id,name,plan_name,vcpu,ram_gb,disk_gb,traffic_gb,status,expires_at")
-    .eq("id", serverId)
-    .maybeSingle();
+  const SERVER_COLS = "id,user_id,name,plan_name,vcpu,ram_gb,disk_gb,traffic_gb,status,expires_at";
+  let srvRes = await userClient(req).from("cloud_servers").select(SERVER_COLS + ",sites").eq("id", serverId).maybeSingle();
+  if (srvRes.error) {
+    // Banco ainda sem a coluna "sites" (SQL cloud_sites.sql não aplicado)
+    srvRes = await userClient(req).from("cloud_servers").select(SERVER_COLS).eq("id", serverId).maybeSingle();
+  }
+  const server: any = srvRes.data;
   if (!server || server.user_id !== user.id) return fail(req, 404, "Servidor não encontrado.");
 
   const admin = serviceClient();
@@ -135,13 +162,18 @@ Deno.serve(async (req) => {
 
     // 1. Tenta primeiro métricas reais coletadas pelo Agente Branapi dentro da VPS
     const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const { data: rows, error: metricsErr } = await admin
+    const METRIC_COLS = "collected_at,power,uptime_s,cpu_pct,cpu_cores,load_1m,load_5m,load_15m,ram_used_mb,ram_total_mb,swap_used_mb,swap_total_mb,disk_used_gb,disk_total_gb,net_in_mbps,net_out_mbps,traffic_month_gb,processes,top_processes";
+    const readMetrics = (cols: string) => admin
       .from("cloud_server_metrics")
-      .select("collected_at,power,uptime_s,cpu_pct,cpu_cores,load_1m,load_5m,load_15m,ram_used_mb,ram_total_mb,swap_used_mb,swap_total_mb,disk_used_gb,disk_total_gb,net_in_mbps,net_out_mbps,traffic_month_gb,processes,top_processes")
+      .select(cols)
       .eq("server_id", serverId)
       .gte("collected_at", since24h)
       .order("collected_at", { ascending: true })
       .limit(3500);
+    let mRes: any = await readMetrics(METRIC_COLS + ",sites");
+    if (mRes.error) mRes = await readMetrics(METRIC_COLS);
+    const rows: any[] | null = mRes.data;
+    const metricsErr = mRes.error;
 
     if (!metricsErr && rows && rows.length > 0) {
       const latest = rows[rows.length - 1];
@@ -180,7 +212,8 @@ Deno.serve(async (req) => {
         top_processes: Array.isArray(latest.top_processes) ? latest.top_processes : [],
         series: downsample(rows, planRamMb, mult),
       };
-      return json(req, { ok: true, available: true, metrics: applyMultiplier(rawMetrics, server, mult) });
+      const scaled = applyMultiplier(rawMetrics, server, mult);
+      return json(req, { ok: true, available: true, metrics: { ...scaled, sites: siteUsage(server, latest, mult) } });
     }
 
     // 2. Fallback: API do provedor (ou modo demo se CLOUD_DEMO_METRICS=true)

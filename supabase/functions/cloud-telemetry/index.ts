@@ -5,6 +5,7 @@
 import { serviceClient } from "../_shared/common.ts";
 
 const TOKEN_RE = /^[a-f0-9]{32,128}$/i;
+const SITE_PATH_RE = /^\/[A-Za-z0-9._\/-]{1,200}$/;
 const BLOCKED_PROC_RE = /(locaweb|lw-|cloud-init|qemu|waagent|google_guest|amazon-ssm|branapi-agent)/i;
 
 const num = (v: unknown): number | null => {
@@ -54,6 +55,71 @@ if [ -f /etc/branapi-agent.env ]; then
   # shellcheck disable=SC1091
   . /etc/branapi-agent.env
 fi
+
+collect_sites() {
+  # Consumo por pasta de projeto (ex: /opt/movva). Cada pasta de primeiro nivel
+  # dentro de BRANAPI_SITES_ROOTS vira um projeto. Containers Docker contam pela
+  # pasta do docker compose; processos fora do Docker contam pela pasta onde rodam.
+  local roots="\${BRANAPI_SITES_ROOTS:-/opt /var/www /srv}"
+  local cores state dirs dcache usage now mtime
+  cores=$(nproc 2>/dev/null || echo 1)
+  state=/var/lib/branapi-agent
+  mkdir -p "$state"
+  dirs=$(for r in $roots; do [ -d "$r" ] && find "$r" -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name containerd 2>/dev/null; done | sort | head -n 40)
+  if [ -z "$dirs" ]; then
+    echo "[]"
+    return 0
+  fi
+
+  # Disco por pasta: recalculado a cada 10 minutos (du e caro)
+  dcache="$state/sites-disk.tsv"
+  now=$(date +%s)
+  mtime=$(stat -c %Y "$dcache" 2>/dev/null || echo 0)
+  if [ ! -s "$dcache" ] || [ $((now - mtime)) -ge 600 ]; then
+    echo "$dirs" | while read -r d; do
+      printf '%s\\t%s\\n' "$d" "$(du -sxb "$d" 2>/dev/null | awk '{print $1}')"
+    done > "$dcache.tmp" && mv "$dcache.tmp" "$dcache"
+  fi
+
+  usage="$state/sites-usage.tsv"
+  : > "$usage"
+  if command -v docker >/dev/null 2>&1; then
+    docker ps -q 2>/dev/null | xargs -r docker inspect -f '{{printf "%.12s" .Id}}{{"\\t"}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}' > "$state/containers.tsv" 2>/dev/null
+    docker stats --no-stream --format '{{.ID}}\\t{{.CPUPerc}}\\t{{.MemUsage}}' 2>/dev/null | awk -F'\\t' -v OFS='\\t' '
+      NR==FNR { wd[$1]=$2; next }
+      {
+        id=substr($1,1,12); if (wd[id]=="") next;
+        c=$2; gsub(/%/,"",c);
+        split($3, m, " / "); v=m[1]; n=v+0;
+        if (v ~ /GiB|GB/) n=n*1024; else if (v ~ /KiB|kB/) n=n/1024; else if (v !~ /MiB|MB/) n=n/1048576;
+        print wd[id], c+0, n
+      }' "$state/containers.tsv" - >> "$usage"
+  fi
+  local pid c r cg cwd
+  while read -r pid c r; do
+    cg=""
+    read -r cg 2>/dev/null < "/proc/$pid/cgroup" || continue
+    case "$cg" in *docker*|*containerd*|*libpod*) continue;; esac
+    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null) || continue
+    case "$cwd" in /|/root|"") continue;; esac
+    printf '%s\\t%s\\t%s\\n' "$cwd" "$c" "$((r / 1024))"
+  done < <(ps -eo pid=,pcpu=,rss= 2>/dev/null) >> "$usage"
+
+  { echo "$dirs" | sed 's/^/D\\t/'; sed 's/^/S\\t/' "$dcache"; sed 's/^/U\\t/' "$usage"; } | awk -F'\\t' -v cores="$cores" '
+    $1=="D" { n++; d[n]=$2; next }
+    $1=="S" { disk[$2]=$3; next }
+    $1=="U" { for (i=1;i<=n;i++) if ($2==d[i] || index($2, d[i] "/")==1) { cpu[d[i]]+=$3; ram[d[i]]+=$4; break } }
+    END {
+      if (cores < 1) cores = 1;
+      printf "[";
+      for (i=1;i<=n;i++) {
+        p=d[i]; gsub(/["\\\\]/, "", p);
+        if (i>1) printf ",";
+        printf "{\\"path\\":\\"%s\\",\\"cpu_pct\\":%.2f,\\"ram_mb\\":%.1f,\\"disk_gb\\":%.3f}", p, cpu[d[i]]/cores, ram[d[i]], (disk[d[i]]+0)/1073741824;
+      }
+      printf "]";
+    }'
+}
 
 collect_and_send() {
   read -r cpu_t1 cpu_i1 < <(awk '/^cpu /{t=0; for(i=2;i<=NF;i++) t+=$i; print t, ($5+$6); exit}' /proc/stat)
@@ -106,9 +172,13 @@ collect_and_send() {
     }
     END { printf "]" }')
 
+  local sites_json
+  sites_json=$(collect_sites 2>/dev/null)
+  case "$sites_json" in "["*"]") ;; *) sites_json="[]";; esac
+
   local payload
   payload=$(cat <<JSON
-{"uptime_s":\${uptime_s:-0},"cpu_pct":\${cpu_pct:-0},"cpu_cores":\${cores:-1},"load_1m":\${l1:-0},"load_5m":\${l5:-0},"load_15m":\${l15:-0},"ram_used_mb":\${ram_used:-0},"ram_total_mb":\${ram_total:-0},"swap_used_mb":\${swap_used:-0},"swap_total_mb":\${swap_total:-0},"disk_used_gb":\${disk_used:-0},"disk_total_gb":\${disk_total:-0},"net_in_mbps":\${net_in:-0},"net_out_mbps":\${net_out:-0},"traffic_rx_bytes":\${rx2:-0},"traffic_tx_bytes":\${tx2:-0},"processes":\${procs:-0},"top_processes":\${top_json:-[]}}
+{"uptime_s":\${uptime_s:-0},"cpu_pct":\${cpu_pct:-0},"cpu_cores":\${cores:-1},"load_1m":\${l1:-0},"load_5m":\${l5:-0},"load_15m":\${l15:-0},"ram_used_mb":\${ram_used:-0},"ram_total_mb":\${ram_total:-0},"swap_used_mb":\${swap_used:-0},"swap_total_mb":\${swap_total:-0},"disk_used_gb":\${disk_used:-0},"disk_total_gb":\${disk_total:-0},"net_in_mbps":\${net_in:-0},"net_out_mbps":\${net_out:-0},"traffic_rx_bytes":\${rx2:-0},"traffic_tx_bytes":\${tx2:-0},"processes":\${procs:-0},"top_processes":\${top_json:-[]},"sites":\${sites_json:-[]}}
 JSON
 )
 
@@ -270,7 +340,19 @@ Deno.serve(async (req) => {
         .slice(0, 5)
     : [];
 
-  const row = {
+  const sites = Array.isArray(body.sites)
+    ? body.sites
+        .slice(0, 40)
+        .map((s: any) => ({
+          path: String(s?.path ?? ""),
+          cpu_pct: clamp(num(s?.cpu_pct), 0, 100) ?? 0,
+          ram_mb: Math.max(0, Math.round((num(s?.ram_mb) ?? 0) * 10) / 10),
+          disk_gb: Math.max(0, Number((num(s?.disk_gb) ?? 0).toFixed(3))),
+        }))
+        .filter((s: any) => SITE_PATH_RE.test(s.path) && !s.path.includes(".."))
+    : [];
+
+  const row: Record<string, unknown> = {
     server_id: backend.server_id,
     power: "running",
     uptime_s: Math.max(0, Math.round(num(body.uptime_s) ?? 0)),
@@ -293,9 +375,15 @@ Deno.serve(async (req) => {
     traffic_month_gb: monthGb,
     processes: Math.max(0, Math.round(num(body.processes) ?? 0)),
     top_processes: topProcesses,
+    sites,
   };
 
-  const { error: insertErr } = await db.from("cloud_server_metrics").insert(row);
+  let { error: insertErr } = await db.from("cloud_server_metrics").insert(row);
+  if (insertErr && /sites/i.test(insertErr.message ?? "")) {
+    // Banco ainda sem a coluna "sites" (SQL cloud_sites.sql não aplicado): grava sem ela
+    delete row.sites;
+    ({ error: insertErr } = await db.from("cloud_server_metrics").insert(row));
+  }
   if (insertErr) {
     console.error("telemetry insert error", insertErr.message);
     return new Response(JSON.stringify({ ok: false, error: "Storage error" }), {

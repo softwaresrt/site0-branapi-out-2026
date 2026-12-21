@@ -50,6 +50,10 @@
   const trafficLabel = server.traffic_gb > 0 ? nf(server.traffic_gb, 0) + ' GB/mês' : 'Ilimitado';
   const cleanDomain = (server.domain_name || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   const cnameTarget = cleanDomain ? cleanDomain.replace(/^www\./i, '') : '@';
+  const siteDomains = (Array.isArray(server.sites) ? server.sites : [])
+    .map((x) => String((x && x.domain) || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, ''))
+    .filter(Boolean);
+  const allDomains = siteDomains.length ? siteDomains : (cleanDomain ? [cleanDomain] : []);
 
   let banner = '';
   if (sit.key === 'expired') banner = '<div class="alert alert-bad">Este plano venceu em ' + fmtDate(server.expires_at) + '. Solicite a renovação para voltar a usar o servidor. <a class="link" href="' + esc(renewUrl) + '">Abrir chamado de renovação</a></div>';
@@ -84,7 +88,8 @@
     '<div class="row"><span>' + (left < 0 ? 'Venceu há ' + Math.abs(left) + ' dias' : left === 0 ? 'Vence hoje' : 'Restam ' + left + ' dias') + '</span><span></span></div></div>' +
     '</div></div>' +
     '<div class="panel"><header><h2>' + Cloud.icon('globe') + ' Apontamento de Domínio e DNS</h2></header><div class="body">' +
-      (cleanDomain ? '<div style="margin-bottom:14px"><b>Domínio configurado:</b> <span class="mono" style="font-size:15px;color:var(--ink);margin-left:8px;font-weight:700">' + esc(cleanDomain) + '</span></div>' : '<p class="muted" style="margin-bottom:12px">Você pode apontar o seu domínio para este servidor adicionando os registros DNS abaixo no seu provedor (Registro.br, Cloudflare, GoDaddy, etc.).</p>') +
+      (allDomains.length > 1 ? '<div style="margin-bottom:6px"><b>Domínios neste servidor (' + allDomains.length + '):</b></div><div class="sites-list">' + allDomains.map((d) => '<span class="mono">' + esc(d) + '</span>').join('') + '</div>' :
+       allDomains.length ? '<div style="margin-bottom:14px"><b>Domínio configurado:</b> <span class="mono" style="font-size:15px;color:var(--ink);margin-left:8px;font-weight:700">' + esc(allDomains[0]) + '</span></div>' : '<p class="muted" style="margin-bottom:12px">Você pode apontar o seu domínio para este servidor adicionando os registros DNS abaixo no seu provedor (Registro.br, Cloudflare, GoDaddy, etc.).</p>') +
       '<div class="dns-box">' +
         '<div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Registros DNS recomendados</div>' +
         '<div class="dns-grid">' +
@@ -251,6 +256,24 @@
           '</tbody></table></div></div>'
       : '';
 
+    const ramPlanMb = server.ram_gb * 1024;
+    const bar = (pct) => '<div class="site-bar" aria-hidden="true"><i class="' + lvl(pct) + '" style="width:' + Math.min(100, Math.max(0, pct)).toFixed(1) + '%"></i></div>';
+    const sitesHtml = Array.isArray(m.sites) && m.sites.length
+      ? '<div class="panel" style="margin-top:20px"><header><h2>Consumo por projeto</h2><span class="muted" style="font-size:12px">' + m.sites.length + (m.sites.length === 1 ? ' projeto' : ' projetos') + ' neste servidor · os recursos do plano são compartilhados entre eles</span></header>' +
+          '<div class="tw"><table class="t"><thead><tr><th>Projeto / Domínio</th><th>Processador</th><th>Memória RAM</th><th>Disco</th></tr></thead><tbody>' +
+          m.sites.map((x) => {
+            const name = '<span class="mono" style="font-weight:700">' + esc(x.domain) + '</span>' + (x.label ? '<div class="muted" style="font-size:12px">' + esc(x.label) + '</div>' : '');
+            if (!x.measured) return '<tr><td class="first">' + name + '</td><td data-l="Consumo" colspan="3" class="muted">Medição em configuração</td></tr>';
+            const ramPctSite = ramPlanMb ? (x.ram_mb / ramPlanMb) * 100 : 0;
+            const diskPctSite = server.disk_gb ? (x.disk_gb / server.disk_gb) * 100 : 0;
+            return '<tr><td class="first">' + name + '</td>' +
+              '<td data-l="Processador" class="num">' + nf(x.cpu_pct, 1) + '%' + bar(x.cpu_pct) + '</td>' +
+              '<td data-l="Memória RAM" class="num">' + (x.ram_mb >= 1024 ? nf(x.ram_mb / 1024, 2) + ' GB' : nf(x.ram_mb, 0) + ' MB') + bar(ramPctSite) + '</td>' +
+              '<td data-l="Disco" class="num">' + nf(x.disk_gb, 2) + ' GB' + bar(diskPctSite) + '</td></tr>';
+          }).join('') +
+          '</tbody></table></div></div>'
+      : '';
+
     box.innerHTML =
       (m.demo ? '<div class="alert alert-info">Dados de demonstração. Conecte o agente ou integração do servidor para métricas ao vivo.</div>' : '') +
       capacityAlert +
@@ -266,6 +289,7 @@
       '</div></div><div class="panel"><header><h2>Rede (24 h)</h2></header><div class="body">' +
         chart(m.series, [{ k: 'net_in', n: 'Entrada', c: '#11150f' }, { k: 'net_out', n: 'Saída', c: '#5f8f0f', d: 1 }], { unit: 'Mbps', label: 'Tráfego de rede de entrada e saída nas últimas 24 horas' }) +
       '</div></div></div>' +
+      sitesHtml +
       topProcs;
 
     const btnAlertUp = $('#btnAlertUpgrade');
