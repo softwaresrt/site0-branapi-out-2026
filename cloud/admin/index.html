@@ -478,6 +478,13 @@
       const res = editing
         ? await invoke('cloud-admin', Object.assign({ action: 'update_server', id: editing.id }, body))
         : await invoke('cloud-admin', Object.assign({ action: 'create_server' }, body));
+      if (res.warning) {
+        // Parte dos dados não foi gravada: mantém a janela aberta com o aviso fixo
+        await load();
+        say($('#mS'), 'Atenção, nem tudo foi salvo: ' + res.warning, $('#mSFoot'));
+        b.disabled = false; b.textContent = 'Salvar';
+        if (editing) return;
+      }
       dS.close();
       toast(res.warning ? ('Salvo com aviso: ' + res.warning) : 'Servidor salvo com sucesso');
       if (!editing && res.agent_token) {
