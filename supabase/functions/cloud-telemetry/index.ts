@@ -42,7 +42,7 @@ done
 cat > /etc/branapi-agent.env <<'EOF'
 BRANAPI_ENDPOINT=${endpoint}
 BRANAPI_TOKEN=${token}
-BRANAPI_INTERVAL=30
+BRANAPI_INTERVAL=10
 EOF
 chmod 600 /etc/branapi-agent.env
 
@@ -55,6 +55,20 @@ if [ -f /etc/branapi-agent.env ]; then
   # shellcheck disable=SC1091
   . /etc/branapi-agent.env
 fi
+
+site_domains() {
+  # Dominios servidos a partir de uma pasta, lidos da configuracao do Caddy/Nginx.
+  # So usa arquivos que falam de um unico projeto, para nunca misturar.
+  local dir="$1" all="$2" f d n
+  for f in /etc/caddy/Caddyfile /etc/caddy/sites/* /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*; do
+    [ -f "$f" ] || continue
+    grep -qF "$dir/" "$f" 2>/dev/null || continue
+    n=0
+    while read -r d; do grep -qF "$d/" "$f" && n=$((n + 1)); done <<< "$all"
+    [ "$n" -eq 1 ] || continue
+    awk '/^[^ \\t#].*\\{[ \\t]*$/ || /^[ \\t]*server_name[ \\t]/ { gsub(/[{;,]/," "); for(i=1;i<=NF;i++) print tolower($i) }' "$f"
+  done | sed 's#^https\\{0,1\\}://##' | grep -E '^([a-z0-9-]+\\.)+[a-z]{2,}$' | sort -u | head -n 20 | paste -sd, -
+}
 
 collect_sites() {
   # Consumo por pasta de projeto (ex: /opt/movva). Cada pasta de primeiro nivel
@@ -105,9 +119,10 @@ collect_sites() {
     printf '%s\\t%s\\t%s\\n' "$cwd" "$c" "$((r / 1024))"
   done < <(ps -eo pid=,pcpu=,rss= 2>/dev/null) >> "$usage"
 
-  { echo "$dirs" | sed 's/^/D\\t/'; sed 's/^/S\\t/' "$dcache"; sed 's/^/U\\t/' "$usage"; } | awk -F'\\t' -v cores="$cores" '
+  { echo "$dirs" | while read -r d; do printf 'N\\t%s\\t%s\\n' "$d" "$(site_domains "$d" "$dirs")"; done; echo "$dirs" | sed 's/^/D\\t/'; sed 's/^/S\\t/' "$dcache"; sed 's/^/U\\t/' "$usage"; } | awk -F'\\t' -v cores="$cores" '
     $1=="D" { n++; d[n]=$2; next }
     $1=="S" { disk[$2]=$3; next }
+    $1=="N" { dom[$2]=$3; next }
     $1=="U" { for (i=1;i<=n;i++) if ($2==d[i] || index($2, d[i] "/")==1) { cpu[d[i]]+=$3; ram[d[i]]+=$4; break } }
     END {
       if (cores < 1) cores = 1;
@@ -115,7 +130,7 @@ collect_sites() {
       for (i=1;i<=n;i++) {
         p=d[i]; gsub(/["\\\\]/, "", p);
         if (i>1) printf ",";
-        printf "{\\"path\\":\\"%s\\",\\"cpu_pct\\":%.2f,\\"ram_mb\\":%.1f,\\"disk_gb\\":%.3f}", p, cpu[d[i]]/cores, ram[d[i]], (disk[d[i]]+0)/1073741824;
+        printf "{\\"path\\":\\"%s\\",\\"cpu_pct\\":%.2f,\\"ram_mb\\":%.1f,\\"disk_gb\\":%.3f,\\"domains\\":\\"%s\\"}", p, cpu[d[i]]/cores, ram[d[i]], (disk[d[i]]+0)/1073741824, dom[d[i]];
       }
       printf "]";
     }'
@@ -173,7 +188,15 @@ collect_and_send() {
     END { printf "]" }')
 
   local sites_json
-  sites_json=$(collect_sites 2>/dev/null)
+  # Medir por projeto custa mais: reaproveita a leitura por 30 segundos
+  local sjson=/var/lib/branapi-agent/sites.json sage
+  sage=$(( $(date +%s) - $(stat -c %Y "$sjson" 2>/dev/null || echo 0) ))
+  if [ -s "$sjson" ] && [ "$sage" -lt 30 ]; then
+    sites_json=$(cat "$sjson")
+  else
+    sites_json=$(collect_sites 2>/dev/null)
+    [ -n "$sites_json" ] && echo "$sites_json" > "$sjson"
+  fi
   case "$sites_json" in "["*"]") ;; *) sites_json="[]";; esac
 
   local payload
@@ -221,7 +244,8 @@ Nice=10
 WantedBy=multi-user.target
 UNIT_EOF
   systemctl daemon-reload
-  systemctl enable --now branapi-agent.service
+  systemctl enable branapi-agent.service
+  systemctl restart branapi-agent.service
 fi
 
 /usr/local/bin/branapi-agent.sh --once
@@ -312,7 +336,7 @@ Deno.serve(async (req) => {
   const monthStart = monthStartIso();
   const { data: prev } = await db
     .from("cloud_server_metrics")
-    .select("traffic_rx_bytes,traffic_tx_bytes,traffic_month_bytes")
+    .select("id,collected_at,traffic_rx_bytes,traffic_tx_bytes,traffic_month_bytes")
     .eq("server_id", backend.server_id)
     .gte("collected_at", monthStart)
     .order("collected_at", { ascending: false })
@@ -348,6 +372,7 @@ Deno.serve(async (req) => {
           cpu_pct: clamp(num(s?.cpu_pct), 0, 100) ?? 0,
           ram_mb: Math.max(0, Math.round((num(s?.ram_mb) ?? 0) * 10) / 10),
           disk_gb: Math.max(0, Number((num(s?.disk_gb) ?? 0).toFixed(3))),
+          domains: String(s?.domains ?? "").toLowerCase().split(",").filter((d) => /^([a-z0-9-]+\.)+[a-z]{2,}$/.test(d)).slice(0, 20),
         }))
         .filter((s: any) => SITE_PATH_RE.test(s.path) && !s.path.includes(".."))
     : [];
@@ -378,11 +403,19 @@ Deno.serve(async (req) => {
     sites,
   };
 
-  let { error: insertErr } = await db.from("cloud_server_metrics").insert(row);
+  // Uma linha por minuto: leituras dentro do mesmo minuto atualizam a linha existente,
+  // assim o envio é frequente sem encher o banco.
+  const now = new Date();
+  row.collected_at = now.toISOString();
+  const sameMinute = prev && Math.floor(new Date(prev.collected_at).getTime() / 60_000) === Math.floor(now.getTime() / 60_000);
+  const save = () => sameMinute
+    ? db.from("cloud_server_metrics").update(row).eq("id", prev!.id)
+    : db.from("cloud_server_metrics").insert(row);
+  let { error: insertErr } = await save();
   if (insertErr && /sites/i.test(insertErr.message ?? "")) {
     // Banco ainda sem a coluna "sites" (SQL cloud_sites.sql não aplicado): grava sem ela
     delete row.sites;
-    ({ error: insertErr } = await db.from("cloud_server_metrics").insert(row));
+    ({ error: insertErr } = await save());
   }
   if (insertErr) {
     console.error("telemetry insert error", insertErr.message);

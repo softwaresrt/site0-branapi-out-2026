@@ -95,8 +95,11 @@ function siteUsage(server: any, latest: any, mult: number) {
   const f = isFinite(mult) && mult > 0 ? mult : 2;
   const planRamMb = server.ram_gb ? Math.round(Number(server.ram_gb) * 1024) : 0;
   const planDiskGb = server.disk_gb ? Number(server.disk_gb) : 0;
+  const bare = (x: unknown) => String(x ?? "").toLowerCase().replace(/^www\./, "");
   return defs.map((d: any) => {
-    const u = d?.path ? raw.find((r: any) => r?.path === d.path) : null;
+    // Pasta informada no admin; sem ela, a pasta que o agente descobriu pelo domínio
+    const u = (d?.path ? raw.find((r: any) => r?.path === d.path) : null) ??
+      raw.find((r: any) => Array.isArray(r?.domains) && r.domains.some((x: string) => bare(x) === bare(d?.domain))) ?? null;
     const ram = u ? Math.round(Number(u.ram_mb ?? 0) * f) : null;
     const disk = u ? Number((Number(u.disk_gb ?? 0) * f).toFixed(2)) : null;
     return {
@@ -163,15 +166,31 @@ Deno.serve(async (req) => {
     // 1. Tenta primeiro métricas reais coletadas pelo Agente Branapi dentro da VPS
     const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
     const METRIC_COLS = "collected_at,power,uptime_s,cpu_pct,cpu_cores,load_1m,load_5m,load_15m,ram_used_mb,ram_total_mb,swap_used_mb,swap_total_mb,disk_used_gb,disk_total_gb,net_in_mbps,net_out_mbps,traffic_month_gb,processes,top_processes";
-    const readMetrics = (cols: string) => admin
+    // Leitura atual: sempre a linha mais nova. (Pedir 24 h em ordem crescente devolvia
+    // só as 1.000 linhas mais antigas, por causa do limite da API.)
+    const readLatest = (cols: string) => admin
       .from("cloud_server_metrics")
       .select(cols)
       .eq("server_id", serverId)
       .gte("collected_at", since24h)
-      .order("collected_at", { ascending: true })
-      .limit(3500);
-    let mRes: any = await readMetrics(METRIC_COLS + ",sites");
-    if (mRes.error) mRes = await readMetrics(METRIC_COLS);
+      .order("collected_at", { ascending: false })
+      .limit(1);
+    // Gráfico de 24 h: só as colunas necessárias, em páginas de 1.000. A atualização
+    // automática da tela manda series=false e reaproveita o gráfico que já tem.
+    const readSeries = async () => {
+      if (body.series === false) return [];
+      const pages = await Promise.all([0, 1, 2, 3].map((p) => admin
+        .from("cloud_server_metrics")
+        .select("collected_at,cpu_pct,ram_used_mb,ram_total_mb,net_in_mbps,net_out_mbps")
+        .eq("server_id", serverId)
+        .gte("collected_at", since24h)
+        .order("collected_at", { ascending: false })
+        .range(p * 1000, p * 1000 + 999)));
+      return pages.flatMap((p: any) => p.data ?? []).reverse();
+    };
+    const [firstLatest, seriesRows] = await Promise.all([readLatest(METRIC_COLS + ",sites"), readSeries()]);
+    let mRes: any = firstLatest;
+    if (mRes.error) mRes = await readLatest(METRIC_COLS);
     const rows: any[] | null = mRes.data;
     const metricsErr = mRes.error;
 
@@ -210,7 +229,7 @@ Deno.serve(async (req) => {
         net_out_mbps: latest.net_out_mbps != null ? Number(latest.net_out_mbps) : null,
         processes: latest.processes != null ? Number(latest.processes) : null,
         top_processes: Array.isArray(latest.top_processes) ? latest.top_processes : [],
-        series: downsample(rows, planRamMb, mult),
+        series: downsample(seriesRows, planRamMb, mult),
       };
       const scaled = applyMultiplier(rawMetrics, server, mult);
       return json(req, { ok: true, available: true, metrics: { ...scaled, sites: siteUsage(server, latest, mult) } });

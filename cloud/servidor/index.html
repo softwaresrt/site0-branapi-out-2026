@@ -185,10 +185,22 @@
     });
   }
 
-  async function usage() {
+  let lastSeries = [];
+  let lastSeriesAt = 0;
+  let usageBusy = false;
+
+  async function usage(full) {
+    if (usageBusy) return;
+    usageBusy = true;
+    try { await loadUsage(full); } finally { usageBusy = false; }
+  }
+
+  async function loadUsage(full) {
+    // O gráfico de 24 h é recarregado a cada 5 minutos ou no botão Atualizar
+    const wantSeries = !!full || Date.now() - lastSeriesAt > 300000;
     const box = $('#usage');
     let r;
-    try { r = await invoke('cloud-server', { action: 'metrics', server_id: id }); }
+    try { r = await invoke('cloud-server', { action: 'metrics', server_id: id, series: wantSeries }); }
     catch (e) { box.innerHTML = '<div class="alert alert-bad">' + esc(e.message) + '</div>'; $('#stamp').textContent = ''; return; }
     powerCapable = !!r.power_capable;
     if (!r.available) {
@@ -203,6 +215,8 @@
     }
 
     const m = r.metrics;
+    if (wantSeries) { lastSeries = m.series || []; lastSeriesAt = Date.now(); }
+    else m.series = lastSeries;
     lastMetrics = m;
     power = m.power;
     if (typeof m.power_capable === 'boolean') powerCapable = m.power_capable;
@@ -261,9 +275,9 @@
     const sitesHtml = Array.isArray(m.sites) && m.sites.length
       ? '<div class="panel" style="margin-top:20px"><header><h2>Consumo por projeto</h2><span class="muted" style="font-size:12px">' + m.sites.length + (m.sites.length === 1 ? ' projeto' : ' projetos') + ' neste servidor · os recursos do plano são compartilhados entre eles</span></header>' +
           '<div class="tw"><table class="t"><thead><tr><th>Projeto / Domínio</th><th>Processador</th><th>Memória RAM</th><th>Disco</th></tr></thead><tbody>' +
-          m.sites.map((x) => {
+          m.sites.slice().sort((a, b) => ((b.cpu_pct || 0) - (a.cpu_pct || 0)) || ((b.ram_mb || 0) - (a.ram_mb || 0))).map((x) => {
             const name = '<span class="mono" style="font-weight:700">' + esc(x.domain) + '</span>' + (x.label ? '<div class="muted" style="font-size:12px">' + esc(x.label) + '</div>' : '');
-            if (!x.measured) return '<tr><td class="first">' + name + '</td><td data-l="Consumo" colspan="3" class="muted">Medição em configuração</td></tr>';
+            if (!x.measured) return '<tr><td class="first">' + name + '</td><td data-l="Consumo" colspan="3" class="muted">Aguardando a primeira leitura deste projeto</td></tr>';
             const ramPctSite = ramPlanMb ? (x.ram_mb / ramPlanMb) * 100 : 0;
             const diskPctSite = server.disk_gb ? (x.disk_gb / server.disk_gb) * 100 : 0;
             return '<tr><td class="first">' + name + '</td>' +
@@ -456,10 +470,15 @@
     catch (err) { toast(err.message); }
     setButtons();
   });
-  $('#rm').addEventListener('click', () => { usage(); events(); });
+  $('#rm').addEventListener('click', async () => {
+    const b = $('#rm'), html = b.innerHTML;
+    b.disabled = true; b.textContent = 'Atualizando...';
+    try { await Promise.all([usage(true), events()]); } finally { b.disabled = false; b.innerHTML = html; }
+  });
 
   usage(); events();
-  setInterval(() => { if (!document.hidden) usage(); }, 30000);
+  setInterval(() => { if (!document.hidden) usage(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) usage(); });
 })();
 </script>
 </body></html>
