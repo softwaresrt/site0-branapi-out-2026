@@ -7,7 +7,7 @@
 
   <!-- SEO Primário e Indexação Google / IA (Diretrizes 2026) -->
   <title>Hospedagem Cloud Gerenciada | Branapi</title>
-  <meta name="description" content="Hospedagem cloud gerenciada pela Branapi: SSD NVMe, SSL, proteção DDoS, IP dedicado nos planos Business e Enterprise e suporte por WhatsApp. Planos mensais e anuais." />
+  <meta name="description" content="Hospedagem cloud gerenciada pela Branapi: SSD NVMe, SSL, proteção DDoS, IP dedicado nos planos Business, Enterprise e Scale e suporte por WhatsApp. Planos mensais e anuais." />
   <meta name="author" content="Equipe de Engenharia Branapi" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <link rel="canonical" href="https://branapi.com/hospedagem/" />
@@ -18,7 +18,7 @@
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Hospedagem Cloud Gerenciada | Branapi" />
-  <meta property="og:description" content="Hospedagem cloud gerenciada pela Branapi: SSD NVMe, SSL, proteção DDoS, IP dedicado nos planos Business e Enterprise e suporte por WhatsApp. Planos mensais e anuais." />
+  <meta property="og:description" content="Hospedagem cloud gerenciada pela Branapi: SSD NVMe, SSL, proteção DDoS, IP dedicado nos planos Business, Enterprise e Scale e suporte por WhatsApp. Planos mensais e anuais." />
   <meta property="og:url" content="https://branapi.com/hospedagem/" />
   <meta property="og:site_name" content="Branapi — Software House e Plataformas" />
   <meta property="og:image" content="https://branapi.com/assets/og-branapi.jpg" />
@@ -29,7 +29,7 @@
   <!-- Twitter / X Cards -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Hospedagem Cloud Gerenciada | Branapi" />
-  <meta name="twitter:description" content="Hospedagem cloud gerenciada pela Branapi: SSD NVMe, SSL, proteção DDoS, IP dedicado nos planos Business e Enterprise e suporte por WhatsApp. Planos mensais e anuais." />
+  <meta name="twitter:description" content="Hospedagem cloud gerenciada pela Branapi: SSD NVMe, SSL, proteção DDoS, IP dedicado nos planos Business, Enterprise e Scale e suporte por WhatsApp. Planos mensais e anuais." />
   <meta name="twitter:image" content="https://branapi.com/assets/og-branapi.jpg" />
 
   <!-- Favicon e Stylesheet Principal -->
@@ -51,7 +51,7 @@
         "@type": "FAQPage",
         "mainEntity": [
           { "@type": "Question", "name": "O banco de dados está incluso?", "acceptedAnswer": { "@type": "Answer", "text": "Depende do projeto. Consulte a equipe Branapi: avaliamos o volume de dados e de acessos da sua aplicação e informamos se o banco de dados cabe no plano escolhido ou se precisa de uma instância dedicada." } },
-          { "@type": "Question", "name": "O que é o IP dedicado incluso?", "acceptedAnswer": { "@type": "Answer", "text": "Nos planos Cloud Business e Cloud Enterprise sua aplicação recebe um endereço IP exclusivo, útil para integrações que exigem liberação de IP e para manter a reputação de envio isolada." } },
+          { "@type": "Question", "name": "O que é o IP dedicado incluso?", "acceptedAnswer": { "@type": "Answer", "text": "Nos planos Cloud Business, Cloud Enterprise e Cloud Scale sua aplicação recebe um endereço IP exclusivo, útil para integrações que exigem liberação de IP e para manter a reputação de envio isolada." } },
           { "@type": "Question", "name": "Vocês fazem a migração do meu site ou sistema?", "acceptedAnswer": { "@type": "Answer", "text": "Sim. A migração é assistida pela equipe Branapi e não tem custo adicional nos planos anuais ou mediante avaliação técnica." } }
         ]
       }
@@ -73,7 +73,7 @@
     .hp-toggle button.on small{background:var(--lime);color:var(--ink)}
 
     .hp-plans{padding:24px 0 40px}
-    .hp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
+    .hp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;align-items:stretch}
     .hp-card{border:1px solid var(--line);border-radius:20px;padding:28px;display:flex;flex-direction:column;background:#fff}
     .hp-card.feat{border:1.5px solid var(--ink)}
     .hp-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
@@ -147,6 +147,10 @@
     .hp-addon-price b{display:block;font-size:30px;font-weight:700;letter-spacing:-.03em;color:var(--ink);line-height:1}
     .hp-addon-price span{display:block;font-size:13px;color:var(--mut);margin:4px 0 14px}
     @media (max-width:980px){.hp-addon{grid-template-columns:1fr}.hp-addon-price{text-align:left}}
+    .hp-ded .hp-btn{padding:0 22px;white-space:nowrap}
+    .hp-ded-price{font-size:20px;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}
+    @media (min-width:981px) and (max-width:1240px){.hp-grid{grid-template-columns:1fr 1fr}}
+    @media (min-width:1241px){.hp-card{padding:24px 20px;position:relative}.hp-card .hp-pill{position:absolute;top:-12px;left:20px}.hp-specs div{padding:12px 10px}.hp-specs b{font-size:13.5px}}
     @media (max-width:980px){
       .hp-grid{grid-template-columns:1fr;max-width:520px;margin:0 auto}
       .hp-for{min-height:0}
@@ -221,6 +225,20 @@
             <ul class="hp-list"><li><strong>IP dedicado exclusivo incluso</strong></li><li>Recursos computacionais isolados e prioritários</li><li>Cache edge com compressão Brotli</li><li>Mitigação avançada de ataques em camada 7</li><li>Ambientes de dev, staging e produção isolados</li><li>Serverless APIs e edge functions de alta carga</li><li>Monitoramento 24/7 com alertas</li><li>Atendimento direto com arquiteto de software</li></ul>
             <a class="hp-btn" id="btnCtaEnterprise" href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20contratar%20a%20Hospedagem%20Cloud%20Enterprise%20%28250GB%20/%208GB%20RAM%20/%204%20vCPUs%20%2B%20IP%20Dedicado%29%20no%20ciclo%20ANUAL%20%28R%24%201.890%2C00/ano%20com%20desconto%29." target="_blank" rel="noopener noreferrer">Contratar Cloud Enterprise</a>
           </article>
+          <article class="hp-card">
+            <div class="hp-card-top"><h2>Cloud Scale</h2></div>
+            <p class="hp-for">Para vários sistemas no mesmo servidor e operações em forte crescimento.</p>
+            <div class="hp-price"><span class="cur">R$</span><span class="amt" id="priceScale">349</span><span class="per" id="periodScale">/mês</span></div>
+            <div class="hp-note" id="noteScale">Cobrança mensal</div>
+            <div class="hp-specs"><div><span>Armazenamento</span><b>500 GB SSD NVMe</b></div><div><span>Memória</span><b>16 GB RAM</b></div><div><span>Processamento</span><b>8 vCPUs</b></div><div><span>Disponibilidade</span><b>99,99% SLA</b></div></div>
+            <ul class="hp-list"><li><strong>Tudo do Cloud Enterprise</strong></li><li>O dobro de processamento, memória e disco</li><li>Espaço para vários projetos no mesmo servidor</li><li>IP dedicado exclusivo incluso</li><li>Tráfego ilimitado</li></ul>
+            <a class="hp-btn" id="btnCtaScale" href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20contratar%20a%20Hospedagem%20Cloud%20Scale." target="_blank" rel="noopener noreferrer">Contratar Cloud Scale</a>
+          </article>
+        </div>
+        <div class="hp-db hp-ded">
+          <div class="hp-db-txt"><h3>Cloud Dedicado</h3><p>Precisa de mais do que o Cloud Scale oferece? Montamos um servidor sob medida para o seu projeto. Fale com a gente e enviamos uma proposta.</p></div>
+          <b class="hp-ded-price">Sob consulta</b>
+          <a class="hp-btn" href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20O%20Cloud%20Scale%20n%C3%A3o%20atende%20minha%20necessidade.%20Gostaria%20de%20uma%20proposta%20do%20Cloud%20Dedicado." target="_blank" rel="noopener noreferrer">Solicitar proposta</a>
         </div>
         <p class="hp-terms">Valores em reais. No plano anual o pagamento é feito uma vez por ano.</p>
 
@@ -267,8 +285,8 @@
         </div>
         <div class="hp-table-wrap">
           <table class="hp-table">
-            <thead><tr><th>Recurso</th><th>Cloud Starter</th><th class="hl">Cloud Business</th><th>Cloud Enterprise</th></tr></thead>
-            <tbody><tr><td>Armazenamento SSD NVMe<small>Espaço em disco</small></td><td>40 GB</td><td class="hl">100 GB</td><td>250 GB</td></tr><tr><td>Memória RAM<small>Reservada para a aplicação</small></td><td>2 GB</td><td class="hl">4 GB</td><td>8 GB</td></tr><tr><td>Processamento<small>vCPUs dedicadas</small></td><td>1 vCPU</td><td class="hl">2 vCPUs</td><td>4 vCPUs</td></tr><tr><td>IP dedicado<small>Endereço exclusivo da aplicação</small></td><td>Compartilhado otimizado</td><td class="hl">Incluso (1 IP)</td><td>Incluso exclusivo (1 IP)</td></tr><tr><td>Domínios personalizados<small>.com, .com.br e outros</small></td><td>Até 5</td><td class="hl">Ilimitados</td><td>Ilimitados + wildcard</td></tr><tr><td>Tráfego de rede<small>Transferência mensal</small></td><td>Ilimitado</td><td class="hl">Ilimitado</td><td>Ilimitado prioritário</td></tr><tr><td>Staging e preview<small>Testes antes da produção</small></td><td>2 ambientes</td><td class="hl">Ilimitados</td><td>Ilimitados com isolamento</td></tr><tr><td>Certificado SSL/TLS<small>Renovação automática</small></td><td>Incluso</td><td class="hl">Incluso</td><td>Incluso wildcard</td></tr><tr><td>Anti-DDoS e WAF<small>Filtragem de tráfego malicioso</small></td><td>Básica</td><td class="hl">Avançada</td><td>Corporativa camada 7</td></tr><tr><td>Segurança extra do servidor<small>Opcional, não inclui auditoria nem suporte</small></td><td>+ R$ 59/mês</td><td class="hl">+ R$ 59/mês</td><td>+ R$ 59/mês</td></tr><tr><td>Banco de dados<small>Conforme o volume do projeto</small></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td class="hl"><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td></tr><tr><td>SLA de uptime<small>Disponibilidade contratual</small></td><td>99,9%</td><td class="hl">99,99%</td><td>99,99% com monitoramento</td></tr><tr><td>Suporte<small>Atendimento técnico Branapi</small></td><td>WhatsApp e e-mail</td><td class="hl">WhatsApp prioritário</td><td>WhatsApp VIP + engenheiro</td></tr></tbody>
+            <thead><tr><th>Recurso</th><th>Cloud Starter</th><th class="hl">Cloud Business</th><th>Cloud Enterprise</th><th>Cloud Scale</th></tr></thead>
+            <tbody><tr><td>Armazenamento SSD NVMe<small>Espaço em disco</small></td><td>40 GB</td><td class="hl">100 GB</td><td>250 GB</td><td>500 GB</td></tr><tr><td>Memória RAM<small>Reservada para a aplicação</small></td><td>2 GB</td><td class="hl">4 GB</td><td>8 GB</td><td>16 GB</td></tr><tr><td>Processamento<small>vCPUs dedicadas</small></td><td>1 vCPU</td><td class="hl">2 vCPUs</td><td>4 vCPUs</td><td>8 vCPUs</td></tr><tr><td>IP dedicado<small>Endereço exclusivo da aplicação</small></td><td>Compartilhado otimizado</td><td class="hl">Incluso (1 IP)</td><td>Incluso exclusivo (1 IP)</td><td>Incluso exclusivo (1 IP)</td></tr><tr><td>Domínios personalizados<small>.com, .com.br e outros</small></td><td>Até 5</td><td class="hl">Ilimitados</td><td>Ilimitados + wildcard</td><td>Ilimitados + wildcard</td></tr><tr><td>Tráfego de rede<small>Transferência mensal</small></td><td>Ilimitado</td><td class="hl">Ilimitado</td><td>Ilimitado prioritário</td><td>Ilimitado prioritário</td></tr><tr><td>Staging e preview<small>Testes antes da produção</small></td><td>2 ambientes</td><td class="hl">Ilimitados</td><td>Ilimitados com isolamento</td><td>Ilimitados com isolamento</td></tr><tr><td>Certificado SSL/TLS<small>Renovação automática</small></td><td>Incluso</td><td class="hl">Incluso</td><td>Incluso wildcard</td><td>Incluso wildcard</td></tr><tr><td>Anti-DDoS e WAF<small>Filtragem de tráfego malicioso</small></td><td>Básica</td><td class="hl">Avançada</td><td>Corporativa camada 7</td><td>Corporativa camada 7</td></tr><tr><td>Segurança extra do servidor<small>Opcional, não inclui auditoria nem suporte</small></td><td>+ R$ 59/mês</td><td class="hl">+ R$ 59/mês</td><td>+ R$ 59/mês</td><td>+ R$ 59/mês</td></tr><tr><td>Banco de dados<small>Conforme o volume do projeto</small></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td class="hl"><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td><td><a href="https://wa.me/5562981580707?text=Ol%C3%A1%2C%20Branapi%21%20Gostaria%20de%20saber%20se%20o%20banco%20de%20dados%20est%C3%A1%20incluso%20na%20hospedagem%20para%20o%20meu%20projeto." target="_blank" rel="noopener noreferrer">Consultar</a></td></tr><tr><td>SLA de uptime<small>Disponibilidade contratual</small></td><td>99,9%</td><td class="hl">99,99%</td><td>99,99% com monitoramento</td><td>99,99% com monitoramento</td></tr><tr><td>Suporte<small>Atendimento técnico Branapi</small></td><td>WhatsApp e e-mail</td><td class="hl">WhatsApp prioritário</td><td>WhatsApp VIP + engenheiro</td><td>WhatsApp VIP + engenheiro</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -310,7 +328,8 @@
       var P = {
         Starter: { y: ['590', 'Equivale a R$ 49,16/mês · economia de R$ 238'], m: '69', spec: '40GB / 2GB RAM / 1 vCPU' },
         Business: { y: ['999', 'Equivale a R$ 83,25/mês · economia de R$ 429'], m: '119', spec: '100GB / 4GB RAM / 2 vCPUs + IP Dedicado' },
-        Enterprise: { y: ['1.890', 'Equivale a R$ 157,50/mês · economia de R$ 858'], m: '229', spec: '250GB / 8GB RAM / 4 vCPUs + IP Dedicado' }
+        Enterprise: { y: ['1.890', 'Equivale a R$ 157,50/mês · economia de R$ 858'], m: '229', spec: '250GB / 8GB RAM / 4 vCPUs + IP Dedicado' },
+        Scale: { y: ['2.899', 'Equivale a R$ 241,58/mês · economia de R$ 1.289'], m: '349', spec: '500GB / 16GB RAM / 8 vCPUs + IP Dedicado' }
       };
       var bm = document.getElementById('btnMonthly'), by = document.getElementById('btnYearly');
       function setCycle(yearly) {

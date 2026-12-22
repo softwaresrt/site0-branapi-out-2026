@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#ffffff">
 <title>Servidor | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=3">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=4">
 </head>
 <body>
 <script src="/config.js"></script>
@@ -323,7 +323,8 @@
     { key: 'starter', name: 'Cloud Starter', vcpu: 1, ram_gb: 2, disk_gb: 40, traffic_gb: 1000, mPrice: 'R$ 69/mês', yPrice: 'R$ 590/ano' },
     { key: 'business', name: 'Cloud Business', vcpu: 2, ram_gb: 4, disk_gb: 100, traffic_gb: 2000, mPrice: 'R$ 119/mês', yPrice: 'R$ 999/ano' },
     { key: 'enterprise', name: 'Cloud Enterprise', vcpu: 4, ram_gb: 8, disk_gb: 250, traffic_gb: 5000, mPrice: 'R$ 229/mês', yPrice: 'R$ 1.890/ano' },
-    { key: 'scale', name: 'Cloud Scale / Dedicado', vcpu: 8, ram_gb: 16, disk_gb: 500, traffic_gb: 0, mPrice: 'Sob consulta', yPrice: 'Sob consulta' }
+    { key: 'scale', name: 'Cloud Scale', vcpu: 8, ram_gb: 16, disk_gb: 500, traffic_gb: 0, mPrice: 'R$ 349/mês', yPrice: 'R$ 2.899/ano' },
+    { key: 'dedicated', name: 'Cloud Dedicado', consult: true, mPrice: 'Sob consulta', yPrice: 'Sob consulta', text: 'Precisa de mais do que o Cloud Scale? Solicite o upgrade e nossa equipe entra em contato com uma proposta sob medida.' }
   ];
   let upCycle = 'monthly';
   let selectedPlanKey = 'enterprise';
@@ -334,7 +335,7 @@
       targetTxt = 'Personalizado (' + ($('#uVcpu').value || server.vcpu) + ' vCPU / ' + ($('#uRam').value || server.ram_gb) + ' GB RAM / ' + ($('#uDisk').value || server.disk_gb) + ' GB SSD)';
     } else {
       const p = UPGRADE_PLANS.find((x) => x.key === selectedPlanKey) || UPGRADE_PLANS[2];
-      targetTxt = p.name + ' (' + p.vcpu + ' vCPU / ' + p.ram_gb + ' GB RAM / ' + p.disk_gb + ' GB SSD) - ciclo ' + (upCycle === 'yearly' ? 'Anual' : 'Mensal');
+      targetTxt = p.consult ? p.name + ' (sob consulta)' : p.name + ' (' + p.vcpu + ' vCPU / ' + p.ram_gb + ' GB RAM / ' + p.disk_gb + ' GB SSD) - ciclo ' + (upCycle === 'yearly' ? 'Anual' : 'Mensal');
     }
     const msg = 'Olá, Branapi! Gostaria de fazer UPGRADE no servidor "' + server.name + '" (plano atual: ' + server.plan_name + ') para: ' + targetTxt + '.';
     $('#upWpp').href = whatsapp(msg);
@@ -348,13 +349,13 @@
 
     if (!isCustom) {
       $('#upGrid').innerHTML = UPGRADE_PLANS.map((p) => {
-        const isCurrent = p.name.toLowerCase() === (server.plan_name || '').toLowerCase() || (p.vcpu === server.vcpu && p.ram_gb === Number(server.ram_gb));
+        const isCurrent = p.name.toLowerCase() === (server.plan_name || '').toLowerCase() || (!p.consult && p.vcpu === server.vcpu && p.ram_gb === Number(server.ram_gb));
         const selected = p.key === selectedPlanKey;
         const price = upCycle === 'yearly' ? p.yPrice : p.mPrice;
-        return '<button type="button" class="upgrade-card' + (selected ? ' selected' : '') + '" data-plan="' + esc(p.key) + '">' +
-          '<div class="u-top"><b>' + esc(p.name) + '</b>' + (isCurrent ? '<span class="badge b-off">Atual</span>' : (p.vcpu > server.vcpu ? '<span class="badge b-ok">Upgrade</span>' : '')) + '</div>' +
+        return '<button type="button" class="upgrade-card' + (selected ? ' selected' : '') + (p.consult ? ' wide' : '') + '" data-plan="' + esc(p.key) + '">' +
+          '<div class="u-top"><b>' + esc(p.name) + '</b>' + (isCurrent ? '<span class="badge b-off">Atual</span>' : (p.consult || p.vcpu > server.vcpu ? '<span class="badge b-ok">Upgrade</span>' : '')) + '</div>' +
           '<div class="u-price num">' + esc(price) + '</div>' +
-          '<div class="u-specs num">' + p.vcpu + ' vCPU · ' + p.ram_gb + ' GB RAM · ' + p.disk_gb + ' GB SSD · ' + (p.traffic_gb > 0 ? nf(p.traffic_gb, 0) + ' GB' : 'Tráfego ilimitado') + '</div>' +
+          '<div class="u-specs num">' + (p.consult ? esc(p.text) : p.vcpu + ' vCPU · ' + p.ram_gb + ' GB RAM · ' + p.disk_gb + ' GB SSD · ' + (p.traffic_gb > 0 ? nf(p.traffic_gb, 0) + ' GB' : 'Tráfego ilimitado')) + '</div>' +
         '</button>';
       }).join('');
       $$('[data-plan]').forEach((btn) => btn.addEventListener('click', () => {
@@ -379,7 +380,8 @@
     // Pré-seleciona automaticamente o próximo plano superior ao atual
     if (/starter/i.test(server.plan_name) || server.vcpu <= 1) selectedPlanKey = 'business';
     else if (/business/i.test(server.plan_name) || server.vcpu <= 2) selectedPlanKey = 'enterprise';
-    else selectedPlanKey = 'scale';
+    else if (server.vcpu < 8 && !/scale|dedicado/i.test(server.plan_name)) selectedPlanKey = 'scale';
+    else selectedPlanKey = 'dedicated';
 
     upCycle = 'monthly';
     $('#uVcpu').value = Math.max(2, Number(server.vcpu) * 2);

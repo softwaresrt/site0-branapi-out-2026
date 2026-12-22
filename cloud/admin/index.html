@@ -69,6 +69,7 @@
           '<option value="starter">Cloud Starter (1 vCPU · 2 GB RAM · 40 GB SSD · 1.000 GB tráfego)</option>' +
           '<option value="business" selected>Cloud Business (2 vCPUs · 4 GB RAM · 100 GB SSD NVMe · 2.000 GB tráfego) ★ Mais Escolhido</option>' +
           '<option value="enterprise">Cloud Enterprise (4 vCPUs · 8 GB RAM · 250 GB SSD NVMe · 5.000 GB tráfego)</option>' +
+          '<option value="scale">Cloud Scale (8 vCPUs · 16 GB RAM · 500 GB SSD NVMe · tráfego ilimitado)</option>' +
           '<option value="custom">Personalizado / Outro plano</option>' +
         '</select>' +
         '<span class="hint">Ao selecionar, preenche automaticamente os recursos técnicos abaixo. Você pode ajustar qualquer número.</span></div>' +
@@ -248,7 +249,8 @@
   const PRESETS = {
     starter: { name: 'Cloud Starter', vcpu: 1, ram_gb: 2, disk_gb: 40, traffic_gb: 1000 },
     business: { name: 'Cloud Business', vcpu: 2, ram_gb: 4, disk_gb: 100, traffic_gb: 2000 },
-    enterprise: { name: 'Cloud Enterprise', vcpu: 4, ram_gb: 8, disk_gb: 250, traffic_gb: 5000 }
+    enterprise: { name: 'Cloud Enterprise', vcpu: 4, ram_gb: 8, disk_gb: 250, traffic_gb: 5000 },
+    scale: { name: 'Cloud Scale', vcpu: 8, ram_gb: 16, disk_gb: 500, traffic_gb: 0 }
   };
 
   function applyPreset(k) {
@@ -381,6 +383,7 @@
     if (/starter/i.test(planName)) matchedPreset = 'starter';
     else if (/business/i.test(planName)) matchedPreset = 'business';
     else if (/enterprise/i.test(planName)) matchedPreset = 'enterprise';
+    else if (/scale/i.test(planName)) matchedPreset = 'scale';
     else if (!s) matchedPreset = 'business';
 
     $('#sPlanPreset').value = matchedPreset;
