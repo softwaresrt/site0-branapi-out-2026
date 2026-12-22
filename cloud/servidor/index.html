@@ -185,6 +185,13 @@
     });
   }
 
+  // Ordem por consumo, definida ao abrir (ou no botão Atualizar); as linhas não trocam de lugar sozinhas
+  let siteOrder = null;
+  function orderSites(list) {
+    const s = list.slice().sort((a, b) => ((b.cpu_pct || 0) - (a.cpu_pct || 0)) || ((b.ram_mb || 0) - (a.ram_mb || 0)));
+    if (!siteOrder || siteOrder.length !== s.length || s.some((x) => !siteOrder.includes(x.domain))) siteOrder = s.map((x) => x.domain);
+    return s.sort((a, b) => siteOrder.indexOf(a.domain) - siteOrder.indexOf(b.domain));
+  }
   let lastSeries = [];
   let lastSeriesAt = 0;
   let usageBusy = false;
@@ -196,6 +203,7 @@
   }
 
   async function loadUsage(full) {
+    if (full) siteOrder = null;
     // O gráfico de 24 h é recarregado a cada 5 minutos ou no botão Atualizar
     const wantSeries = !!full || Date.now() - lastSeriesAt > 300000;
     const box = $('#usage');
@@ -275,7 +283,7 @@
     const sitesHtml = Array.isArray(m.sites) && m.sites.length
       ? '<div class="panel" style="margin-top:20px"><header><h2>Consumo por projeto</h2><span class="muted" style="font-size:12px">' + m.sites.length + (m.sites.length === 1 ? ' projeto' : ' projetos') + ' neste servidor · os recursos do plano são compartilhados entre eles</span></header>' +
           '<div class="tw"><table class="t"><thead><tr><th>Projeto / Domínio</th><th>Processador</th><th>Memória RAM</th><th>Disco</th></tr></thead><tbody>' +
-          m.sites.slice().sort((a, b) => ((b.cpu_pct || 0) - (a.cpu_pct || 0)) || ((b.ram_mb || 0) - (a.ram_mb || 0))).map((x) => {
+          orderSites(m.sites).map((x) => {
             const name = '<span class="mono" style="font-weight:700">' + esc(x.domain) + '</span>' + (x.label ? '<div class="muted" style="font-size:12px">' + esc(x.label) + '</div>' : '');
             if (!x.measured) return '<tr><td class="first">' + name + '</td><td data-l="Consumo" colspan="3" class="muted">Aguardando a primeira leitura deste projeto</td></tr>';
             const ramPctSite = ramPlanMb ? (x.ram_mb / ramPlanMb) * 100 : 0;
