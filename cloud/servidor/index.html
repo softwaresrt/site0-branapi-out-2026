@@ -487,9 +487,20 @@
     try { await Promise.all([usage(true), events()]); } finally { b.disabled = false; b.innerHTML = html; }
   });
 
+  // Upgrade ou downgrade feito pela Branapi: a tela aberta mostra o plano novo sozinha.
+  const planKey = (s) => [s.plan_name, Number(s.vcpu), Number(s.ram_gb), Number(s.disk_gb), Number(s.traffic_gb)].join('|');
+  async function planCheck() {
+    if (document.querySelector('dialog[open]')) return;
+    try {
+      const r = await rest('cloud_servers?select=plan_name,vcpu,ram_gb,disk_gb,traffic_gb&id=eq.' + id + '&user_id=eq.' + me.id);
+      if (r && r[0] && planKey(r[0]) !== planKey(server)) location.reload();
+    } catch (_) {}
+  }
+  const tick = () => { if (!document.hidden) { usage(); planCheck(); } };
+
   usage(); events();
-  setInterval(() => { if (!document.hidden) usage(); }, 10000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) usage(); });
+  setInterval(tick, 10000);
+  document.addEventListener('visibilitychange', tick);
 })();
 </script>
 </body></html>

@@ -10,7 +10,14 @@ const numOrNull = (v: unknown) => {
   return v !== null && v !== undefined && String(v).trim() !== "" && isFinite(n) ? n : null;
 };
 
-function downsample(rows: any[], planRamMb: number, mult: number, maxPoints = 72): Sample[] {
+// Processador em % do plano. O que o servidor usa é uma quantidade fixa de núcleos:
+// quando o plano ganha vCPU, a mesma carga ocupa uma parte menor dele.
+export function cpuFactor(cores: unknown, planVcpu: unknown, mult: number): number {
+  const c = Number(cores), v = Number(planVcpu);
+  return c > 0 && v > 0 ? mult * Math.min(1, (c * mult) / v) : mult;
+}
+
+function downsample(rows: any[], planRamMb: number, planVcpu: number, mult: number, maxPoints = 72): Sample[] {
   if (!rows.length) return [];
   const step = Math.max(1, Math.floor(rows.length / maxPoints));
   const picked: any[] = [];
@@ -25,7 +32,7 @@ function downsample(rows: any[], planRamMb: number, mult: number, maxPoints = 72
     const ramPct = targetTotal > 0 ? Math.min(100, Math.max(0, Math.round((scaledUsed / targetTotal) * 100))) : 0;
     return {
       t: new Date(r.collected_at).getTime(),
-      cpu: Math.min(100, Math.max(0, Math.round(Number(r.cpu_pct ?? 0) * mult))),
+      cpu: Math.min(100, Math.max(0, Math.round(Number(r.cpu_pct ?? 0) * cpuFactor(r.cpu_cores, planVcpu, mult)))),
       ram: ramPct,
       net_in: Math.max(0, Number((Number(r.net_in_mbps ?? 0) * mult).toFixed(3))),
       net_out: Math.max(0, Number((Number(r.net_out_mbps ?? 0) * mult).toFixed(3))),
@@ -35,6 +42,7 @@ function downsample(rows: any[], planRamMb: number, mult: number, maxPoints = 72
 
 function applyMultiplier(m: Metrics, server: any, mult: number): Metrics {
   const f = isFinite(mult) && mult > 0 ? mult : 2;
+  const cf = cpuFactor(m.cpu_cores, server.vcpu, f);
   const planRamMb = server.ram_gb ? Math.round(Number(server.ram_gb) * 1024) : null;
   const planDiskGb = server.disk_gb ? Number(server.disk_gb) : null;
 
@@ -61,7 +69,7 @@ function applyMultiplier(m: Metrics, server: any, mult: number): Metrics {
 
   return {
     ...m,
-    cpu_pct: m.cpu_pct == null ? null : Math.min(100, Number((m.cpu_pct * f).toFixed(1))),
+    cpu_pct: m.cpu_pct == null ? null : Math.min(100, Number((m.cpu_pct * cf).toFixed(1))),
     cpu_cores: server.vcpu ? Number(server.vcpu) : m.cpu_cores,
     load_1m: m.load_1m == null ? null : Number((m.load_1m * f).toFixed(2)),
     load_5m: m.load_5m == null ? null : Number((m.load_5m * f).toFixed(2)),
@@ -78,7 +86,7 @@ function applyMultiplier(m: Metrics, server: any, mult: number): Metrics {
     top_processes: Array.isArray(m.top_processes)
       ? m.top_processes.map((p) => ({
           name: p.name,
-          cpu_pct: Math.min(100, Number((Number(p.cpu_pct ?? 0) * f).toFixed(1))),
+          cpu_pct: Math.min(100, Number((Number(p.cpu_pct ?? 0) * cf).toFixed(1))),
           mem_mb: Number((Number(p.mem_mb ?? 0) * f).toFixed(1)),
         }))
       : [],
@@ -93,6 +101,7 @@ function siteUsage(server: any, latest: any, mult: number) {
   if (!defs.length) return [];
   const raw = Array.isArray(latest?.sites) ? latest.sites : [];
   const f = isFinite(mult) && mult > 0 ? mult : 2;
+  const cf = cpuFactor(latest?.cpu_cores, server.vcpu, f);
   const planRamMb = server.ram_gb ? Math.round(Number(server.ram_gb) * 1024) : 0;
   const planDiskGb = server.disk_gb ? Number(server.disk_gb) : 0;
   const bare = (x: unknown) => String(x ?? "").toLowerCase().replace(/^www\./, "");
@@ -106,7 +115,7 @@ function siteUsage(server: any, latest: any, mult: number) {
       domain: String(d?.domain ?? ""),
       label: d?.label ? String(d.label) : null,
       measured: !!u,
-      cpu_pct: u ? Math.min(100, Number((Number(u.cpu_pct ?? 0) * f).toFixed(1))) : null,
+      cpu_pct: u ? Math.min(100, Number((Number(u.cpu_pct ?? 0) * cf).toFixed(1))) : null,
       ram_mb: ram == null ? null : planRamMb ? Math.min(planRamMb, ram) : ram,
       disk_gb: disk == null ? null : planDiskGb ? Math.min(planDiskGb, disk) : disk,
     };
@@ -181,7 +190,7 @@ Deno.serve(async (req) => {
       if (body.series === false) return [];
       const pages = await Promise.all([0, 1, 2, 3].map((p) => admin
         .from("cloud_server_metrics")
-        .select("collected_at,cpu_pct,ram_used_mb,ram_total_mb,net_in_mbps,net_out_mbps")
+        .select("collected_at,cpu_pct,cpu_cores,ram_used_mb,ram_total_mb,net_in_mbps,net_out_mbps")
         .eq("server_id", serverId)
         .gte("collected_at", since24h)
         .order("collected_at", { ascending: false })
@@ -229,7 +238,7 @@ Deno.serve(async (req) => {
         net_out_mbps: latest.net_out_mbps != null ? Number(latest.net_out_mbps) : null,
         processes: latest.processes != null ? Number(latest.processes) : null,
         top_processes: Array.isArray(latest.top_processes) ? latest.top_processes : [],
-        series: downsample(seriesRows, planRamMb, mult),
+        series: downsample(seriesRows, planRamMb, Number(server.vcpu), mult),
       };
       const scaled = applyMultiplier(rawMetrics, server, mult);
       return json(req, { ok: true, available: true, metrics: { ...scaled, sites: siteUsage(server, latest, mult) } });
@@ -246,7 +255,7 @@ Deno.serve(async (req) => {
       const m = await getMetrics(backend.provider_ref);
       const scaledSeries = (m.series || []).map((p) => ({
         t: p.t,
-        cpu: Math.min(100, Math.round(p.cpu * mult)),
+        cpu: Math.min(100, Math.round(p.cpu * cpuFactor(m.cpu_cores, server.vcpu, mult))),
         ram: Math.min(100, Math.round(p.ram * mult)),
         net_in: Number((p.net_in * mult).toFixed(3)),
         net_out: Number((p.net_out * mult).toFixed(3)),
