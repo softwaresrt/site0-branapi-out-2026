@@ -19,6 +19,7 @@
     chart: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     chat: '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>',
+    bell: '<path d="M18 9a6 6 0 10-12 0c0 6-2 7-2 7h16s-2-1-2-7M10 20a2 2 0 004 0"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 010 18M12 3a15 15 0 000 18"/>',
   };
   const icon = (n) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[n] + '</svg>';
@@ -199,10 +200,123 @@
     catch (e) { const i = document.createElement('input'); i.value = text; document.body.appendChild(i); i.select(); try { document.execCommand('copy'); toast('Copiado'); } catch (_) {} i.remove(); }
   }
 
+  /* ---------- chat dos chamados ---------- */
+  /** Só é do cliente a mensagem escrita pelo dono do chamado. Qualquer outra pessoa é da equipe. */
+  const fromClient = (m, ownerId) => m.sender_role === 'client' && (!ownerId || m.sender_id === ownerId);
+
+  /** viewer: 'client' | 'admin'. Enviadas por quem está vendo ficam à direita; recebidas, à esquerda. */
+  function chatHtml(msgs, o) {
+    return msgs.map((m) => {
+      const client = fromClient(m, o.ownerId);
+      const mine = o.viewer === 'client' ? client : !client;
+      let who;
+      if (client) who = o.viewer === 'client' ? 'Você' : (o.clientName || 'Cliente');
+      else if (m.sender_id === o.meId) who = 'Você';
+      else who = m.sender_name ? m.sender_name + ' · Equipe Branapi' : 'Equipe Branapi';
+      return '<div class="chat-msg ' + (mine ? 'mine' : 'theirs') + '">' +
+        (mine ? '' : '<b class="chat-who">' + esc(who) + '</b>') +
+        '<div>' + esc(m.message).replace(/\n/g, '<br>') + '</div>' +
+        '<div class="chat-meta">' + (mine ? '<span>' + esc(who) + '</span><span>·</span>' : '') + '<span>' + fmtDateTime(m.created_at) + '</span></div>' +
+      '</div>';
+    }).join('');
+  }
+
+  /* ---------- notificação de mensagem nova ---------- */
+  const Notify = (function () {
+    let me = null, viewer = 'client', unread = {}, known = null;
+    const seenKey = () => 'branapi_cloud_seen_' + me.id;
+    const readSeen = () => { try { return JSON.parse(localStorage.getItem(seenKey()) || '{}') || {}; } catch (e) { return {}; } };
+    const ts = (d) => new Date(d).getTime() || 0;
+    const total = () => Object.values(unread).reduce((n, l) => n + l.length, 0);
+    const target = () => viewer === 'admin' ? '/cloud/admin/#chamados' : '/cloud/suporte/';
+
+    function paint() {
+      const n = total(), txt = n > 99 ? '99+' : String(n);
+      $$('[data-unread]').forEach((b) => { b.textContent = txt; b.hidden = !n; });
+      const bell = $('#bell');
+      if (bell) bell.setAttribute('aria-label', n ? n + (n === 1 ? ' mensagem nova' : ' mensagens novas') : 'Notificações');
+      document.title = (n ? '(' + txt + ') ' : '') + document.title.replace(/^\(\d+\+?\) /, '');
+      document.dispatchEvent(new CustomEvent('cloud:unread'));
+    }
+
+    function beep() {
+      try {
+        const A = window.AudioContext || window.webkitAudioContext, a = new A(), o = a.createOscillator(), g = a.createGain();
+        o.frequency.value = 880; g.gain.setValueAtTime(0.08, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.35);
+        o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.36); o.onended = () => a.close();
+      } catch (e) {}
+    }
+
+    function announce(m) {
+      const title = viewer === 'admin' ? 'Nova mensagem do cliente' : 'Nova resposta da equipe Branapi';
+      const old = $('#msgAlert'); if (old) old.remove();
+      const a = document.createElement('a');
+      a.id = 'msgAlert'; a.className = 'msg-alert'; a.href = target(); a.setAttribute('role', 'status');
+      a.innerHTML = icon('bell') + '<span><b>' + esc(title) + '</b><small>' + esc(String(m.message).slice(0, 110)) + '</small></span>';
+      a.addEventListener('click', () => a.remove());
+      document.body.appendChild(a); setTimeout(() => a.remove(), 9000);
+      beep();
+      try {
+        if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+          const n = new Notification(title, { body: String(m.message).slice(0, 140), tag: 'branapi-' + m.id, icon: '/assets/favicon.svg' });
+          n.onclick = () => { window.focus(); location.href = target(); n.close(); };
+        }
+      } catch (e) {}
+    }
+
+    async function check() {
+      let rows;
+      try {
+        rows = await rest('cloud_ticket_messages?select=*,cloud_tickets!inner(user_id,status)&cloud_tickets.status=in.(open,in_progress)&order=created_at.desc&limit=200') || [];
+      } catch (e) { return; }
+      const seen = readSeen(), mineAt = {}, next = {};
+      const isMine = (m) => fromClient(m, m.cloud_tickets.user_id) === (viewer === 'client');
+      if (viewer === 'client') rows = rows.filter((m) => m.cloud_tickets.user_id === me.id);
+      // Quem respondeu depois já leu o que veio antes.
+      rows.forEach((m) => { if (isMine(m)) mineAt[m.ticket_id] = Math.max(mineAt[m.ticket_id] || 0, ts(m.created_at)); });
+      rows.forEach((m) => {
+        if (isMine(m) || ts(m.created_at) <= Math.max(mineAt[m.ticket_id] || 0, ts(seen[m.ticket_id]))) return;
+        (next[m.ticket_id] = next[m.ticket_id] || []).push(m);
+      });
+      const all = Object.values(next).flat();
+      const fresh = known ? all.filter((m) => !known.has(m.id)) : [];
+      known = new Set(rows.map((m) => m.id));
+      unread = next; paint();
+      if (fresh.length) announce(fresh.sort((a, b) => ts(b.created_at) - ts(a.created_at))[0]);
+    }
+
+    return {
+      start(user, isAdm) {
+        me = user; viewer = isAdm ? 'admin' : 'client';
+        const bell = $('#bell');
+        bell.addEventListener('click', async (e) => {
+          if (!('Notification' in window) || Notification.permission !== 'default') return;
+          e.preventDefault();
+          try { await Notification.requestPermission(); } catch (_) {}
+          location.href = target();
+        });
+        window.addEventListener('storage', (e) => { if (e.key === seenKey()) check(); });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+        check(); setInterval(check, 8000);
+      },
+      /** Marca como lido até a última mensagem mostrada. Só vale com a aba visível. */
+      seen(ticketId, msgs) {
+        if (document.hidden || !msgs.length) return;
+        const s = readSeen(), last = msgs[msgs.length - 1].created_at;
+        if (known) msgs.forEach((m) => known.add(m.id));
+        if (ts(last) > ts(s[ticketId])) { s[ticketId] = last; try { localStorage.setItem(seenKey(), JSON.stringify(s)); } catch (e) {} }
+        if (unread[ticketId]) { delete unread[ticketId]; paint(); }
+      },
+      count: (ticketId) => (unread[ticketId] || []).length,
+    };
+  })();
+
   /* ---------- casca do console ---------- */
   async function mountShell(opts) {
     const s = await requireAuth();
     const admin = await isAdmin();
+    const supportHref = admin ? '/cloud/admin/#chamados' : '/cloud/suporte/';
+    const dot = '<span class="nbadge" data-unread hidden></span>';
     const initial = (s.user.meta.full_name || s.user.email || '?').trim().charAt(0).toUpperCase();
     const name = s.user.meta.full_name || s.user.email;
     document.body.insertAdjacentHTML('afterbegin',
@@ -210,17 +324,18 @@
         '<button class="menu-btn" id="navBtn" aria-label="Abrir menu" aria-expanded="false">' + icon('menu') + '</button>' +
         '<a href="/cloud/" aria-label="Branapi Cloud"><img src="/assets/branapi-wordmark.png" alt="Branapi" width="108" height="30"></a>' +
         '<strong style="font-size:13px;color:var(--muted)">Cloud</strong><span class="sp"></span>' +
+        '<a class="bell" id="bell" href="' + supportHref + '" aria-label="Notificações" title="Mensagens dos chamados">' + icon('bell') + dot + '</a>' +
         '<div class="acct"><button id="acctBtn" aria-haspopup="true" aria-expanded="false"><span class="t">' + esc(name) + '</span><span class="avatar">' + esc(initial) + '</span></button>' +
         '<div class="menu" id="acctMenu" hidden><div class="who">' + esc(s.user.email) + '</div>' +
         '<a href="/cloud/conta/">Minha conta</a>' +
-        '<a href="/cloud/suporte/">Suporte / Chamados</a>' +
+        '<a href="' + supportHref + '">Suporte / Chamados</a>' +
         (admin ? '<a href="/cloud/admin/">Administração Cloud</a><a href="/admin/">Painel Blog</a>' : '') +
         '<button id="logout">Sair</button></div></div>' +
       '</header>' +
       '<div class="shell"><nav class="side" aria-label="Principal">' +
         '<a href="/cloud/"' + (opts.active === 'servers' ? ' aria-current="page"' : '') + '>' + icon('server') + 'Servidores</a>' +
         '<a href="/cloud/conta/"' + (opts.active === 'account' ? ' aria-current="page"' : '') + '>' + icon('user') + 'Minha conta</a>' +
-        '<a href="/cloud/suporte/"' + (opts.active === 'support' ? ' aria-current="page"' : '') + '>' + icon('chat') + 'Suporte / Chamados</a>' +
+        '<a href="' + supportHref + '"' + (opts.active === 'support' ? ' aria-current="page"' : '') + '>' + icon('chat') + 'Suporte / Chamados' + dot + '</a>' +
         (admin ? '<div class="grp">Equipe</div><a href="/cloud/admin/"' + (opts.active === 'admin' ? ' aria-current="page"' : '') + '>' + icon('shield') + 'Administração Cloud</a><a href="/admin/">' + icon('menu') + 'Painel Blog</a>' : '') +
       '</nav><main class="page" id="main"></main></div><div class="scrim" id="scrim"></div>');
 
@@ -231,8 +346,9 @@
     $('#navBtn').addEventListener('click', () => { const o = document.body.classList.toggle('nav-open'); $('#navBtn').setAttribute('aria-expanded', String(o)); });
     $('#scrim').addEventListener('click', () => document.body.classList.remove('nav-open'));
     $('#logout').addEventListener('click', async () => { await Auth.signOut(); location.replace('/cloud/login/'); });
+    Notify.start(s.user, admin);
     return { session: s, admin, main: $('#main') };
   }
 
-  window.Cloud = { Auth, session, rest, invoke, isAdmin, requireAuth, mountShell, safeNext, esc, $, $$, icon, fmtDate, fmtDateTime, fmtUptime, daysLeft, nf, situation, badge, whatsapp, toast, copy, friendly, supabaseUrl: URL_ };
+  window.Cloud = { Auth, session, rest, invoke, isAdmin, requireAuth, mountShell, Notify, chatHtml, safeNext, esc, $, $$, icon, fmtDate, fmtDateTime, fmtUptime, daysLeft, nf, situation, badge, whatsapp, toast, copy, friendly, supabaseUrl: URL_ };
 })();

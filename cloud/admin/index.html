@@ -7,11 +7,11 @@
 <meta name="theme-color" content="#ffffff">
 <title>Administração | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=3">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=5">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=3"></script>
+<script src="/cloud/js/cloud.js?v=5"></script>
 <script>
 (async function () {
   const { esc, $, $$, invoke, rest, nf, fmtDate, fmtDateTime, daysLeft, situation, badge, copy, toast, supabaseUrl } = Cloud;
@@ -23,9 +23,8 @@
   }
 
   let D = { customers: [], servers: [], tickets: [] }, tab = 'servers', term = '';
-  const origAdminTitle = document.title;
-  window.addEventListener('focus', () => { document.title = origAdminTitle; });
   const byId = (id) => D.customers.find((c) => c.id === id);
+  const clientOf = (tk) => byId(tk.user_id);
   const label = (c) => c ? (c.full_name ? c.full_name + ' · ' : '') + c.email : '—';
   const fmtInputDate = (iso) => {
     if (!iso) return '';
@@ -133,11 +132,10 @@
   };
 
   async function load(silent) {
-    const prevOpenTickets = D.tickets ? D.tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length : null;
     try {
       const [r, tickets] = await Promise.all([
         invoke('cloud-admin', { action: 'overview' }),
-        rest('cloud_tickets?select=*,cloud_profiles(full_name,email),cloud_servers(name)&order=created_at.desc').catch(() => [])
+        rest('cloud_tickets?select=*,cloud_servers(name)&order=created_at.desc')
       ]);
       D = { customers: r.customers || [], servers: r.servers || [], tickets: tickets || [] };
     } catch (e) {
@@ -147,11 +145,6 @@
     const act = D.servers.filter((s) => ['active', 'soon'].includes(situation(s).key)).length;
     const soon = D.servers.filter((s) => situation(s).key === 'soon').length;
     const openTickets = D.tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
-
-    if (silent && prevOpenTickets !== null && openTickets > prevOpenTickets) {
-      toast('Novo chamado de suporte recebido!');
-      if (document.hidden) document.title = '🔔 Novo chamado de suporte | Branapi Cloud';
-    }
 
     const b = $('#openTicketsBadge');
     if (b) {
@@ -202,12 +195,12 @@
       const rows = D.tickets.filter((tk) => {
         if (!t) return true;
         const srv = (tk.cloud_servers && tk.cloud_servers.name) || '';
-        const client = (tk.cloud_profiles && (tk.cloud_profiles.full_name + ' ' + tk.cloud_profiles.email)) || '';
+        const client = (clientOf(tk) && (clientOf(tk).full_name + ' ' + clientOf(tk).email)) || '';
         return (tk.subject + ' ' + srv + ' ' + client + ' ' + tk.status).toLowerCase().includes(t);
       });
       $('#list').innerHTML = rows.length ? '<div class="panel"><div class="tw"><table class="t"><thead><tr><th>Assunto</th><th>Cliente</th><th>Servidor</th><th>Abertura</th><th>Situação</th><th></th></tr></thead><tbody>' + rows.map((tk) => {
         const st = STATUS_MAP[tk.status] || STATUS_MAP.open;
-        const clientTxt = tk.cloud_profiles ? (tk.cloud_profiles.full_name ? tk.cloud_profiles.full_name + ' · ' : '') + tk.cloud_profiles.email : '—';
+        const clientTxt = clientOf(tk) ? (clientOf(tk).full_name ? clientOf(tk).full_name + ' · ' : '') + clientOf(tk).email : '—';
         const srvTxt = (tk.cloud_servers && tk.cloud_servers.name) || 'Geral';
         const prio = (tk.priority === 'high' || tk.priority === 'urgent') ? ' <span class="badge b-warn" style="margin-left:6px;font-size:11px">Prioridade</span>' : '';
         return '<tr><td class="first"><b>' + esc(tk.subject) + '</b>' + prio + '</td>' +
@@ -215,12 +208,17 @@
           '<td data-l="Servidor">' + esc(srvTxt) + '</td>' +
           '<td data-l="Abertura">' + fmtDateTime(tk.created_at) + '</td>' +
           '<td data-l="Situação"><span class="badge ' + st.cls + '">' + esc(st.label) + '</span></td>' +
-          '<td class="act"><button class="btn btn-sm btn-primary" data-a="chatT" data-id="' + esc(tk.id) + '">Atender / Chat</button></td></tr>';
+          '<td class="act"><button class="btn btn-sm btn-primary" data-a="chatT" data-id="' + esc(tk.id) + '">Atender / Chat' + (Cloud.Notify.count(tk.id) ? '<span class="nbadge">' + Cloud.Notify.count(tk.id) + '</span>' : '') + '</button></td></tr>';
       }).join('') + '</tbody></table></div></div>' : '<div class="panel"><div class="empty"><h3>Nenhum chamado</h3><p>Não há chamados de suporte abertos ou registrados no momento.</p></div></div>';
     }
   }
 
-  $$('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; $$('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); draw(); }));
+  const setTab = (name) => { tab = name; $$('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === name))); draw(); };
+  $$('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+  const fromHash = () => { if (location.hash === '#chamados') { setTab('tickets'); history.replaceState(null, '', location.pathname); } };
+  window.addEventListener('hashchange', fromHash);
+  document.addEventListener('cloud:unread', () => { if (tab === 'tickets' && D.customers.length) draw(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && activeTicket) loadTicketMessages(true); });
   $('#q').addEventListener('input', (e) => { term = e.target.value; draw(); });
 
   /* novo cliente */
@@ -525,7 +523,7 @@
     if (!tk) return;
     activeTicket = tk;
     $('#tTSubject').textContent = tk.subject;
-    const clientName = tk.cloud_profiles ? (tk.cloud_profiles.full_name ? tk.cloud_profiles.full_name + ' (' + tk.cloud_profiles.email + ')' : tk.cloud_profiles.email) : 'Cliente';
+    const clientName = clientOf(tk) ? (clientOf(tk).full_name ? clientOf(tk).full_name + ' (' + clientOf(tk).email + ')' : clientOf(tk).email) : 'Cliente';
     const srvName = (tk.cloud_servers && tk.cloud_servers.name) ? tk.cloud_servers.name : 'Dúvida Geral';
     $('#tTMeta').textContent = 'Cliente: ' + clientName + ' · Servidor: ' + srvName + ' · Aberto em ' + fmtDateTime(tk.created_at);
     $('#tTStatus').value = tk.status;
@@ -547,31 +545,17 @@
     try {
       const msgs = await rest('cloud_ticket_messages?ticket_id=eq.' + activeTicket.id + '&order=created_at.asc') || [];
       const json = JSON.stringify(msgs);
+      Cloud.Notify.seen(activeTicket.id, msgs);
       if (json === lastTicketMessagesJson && !manual) return;
 
-      const isFirst = !lastTicketMessagesJson;
       lastTicketMessagesJson = json;
-
-      if (!isFirst && msgs.length) {
-        const last = msgs[msgs.length - 1];
-        if (last.sender_role === 'client') {
-          toast('Nova mensagem do cliente!');
-          if (document.hidden) document.title = '🔔 Nova mensagem no chamado | Branapi Cloud';
-        }
-      }
 
       const box = $('#tTChatBox');
       if (!box) return;
-      box.innerHTML = msgs.length ? msgs.map((m) => {
-        const isClient = m.sender_role === 'client';
-        return '<div class="chat-msg ' + (isClient ? 'client' : 'admin') + '">' +
-          '<div>' + esc(m.message).replace(/\n/g, '<br>') + '</div>' +
-          '<div class="chat-meta">' +
-            '<span>' + (isClient ? 'Cliente' : 'Equipe Branapi') + '</span> · ' +
-            '<span>' + fmtDateTime(m.created_at) + '</span>' +
-          '</div>' +
-        '</div>';
-      }).join('') : '<p class="muted" style="text-align:center;padding:16px">Nenhuma mensagem registrada.</p>';
+      const owner = byId(activeTicket.user_id);
+      box.innerHTML = msgs.length
+        ? Cloud.chatHtml(msgs, { viewer: 'admin', ownerId: activeTicket.user_id, meId: shell.session.user.id, clientName: owner && (owner.full_name || owner.email) })
+        : '<p class="muted" style="text-align:center;padding:16px">Nenhuma mensagem registrada.</p>';
       box.scrollTop = box.scrollHeight;
     } catch (_) {}
   }
@@ -670,7 +654,7 @@
     }
   }, 10000);
 
-  load();
+  load().then(fromHash);
 })();
 </script>
 </body></html>

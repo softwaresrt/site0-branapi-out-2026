@@ -179,10 +179,21 @@ dialog footer{padding:14px 22px;border-top:1px solid var(--line);display:flex;ju
 /* Tickets e Chat de Suporte */
 .chat-box{display:flex;flex-direction:column;gap:12px;max-height:460px;min-height:220px;overflow-y:auto;padding:16px;background:var(--soft);border:1px solid var(--line);border-radius:var(--r);margin-bottom:16px}
 .chat-msg{max-width:85%;padding:12px 16px;border-radius:12px;font-size:13px;line-height:1.5;word-break:break-word}
-.chat-msg.client{align-self:flex-end;background:#11150f;color:#fff;border-bottom-right-radius:2px}
-.chat-msg.admin{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.chat-msg.mine{align-self:flex-end;background:#11150f;color:#fff;border-bottom-right-radius:2px}
+.chat-msg.theirs{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
 .chat-meta{font-size:11px;margin-top:6px;opacity:.75;display:flex;gap:8px;justify-content:flex-end}
-.chat-msg.admin .chat-meta{justify-content:flex-start;color:var(--muted)}
+.chat-msg.theirs .chat-meta{justify-content:flex-start;color:var(--muted)}
+.chat-who{display:block;font-size:12px;margin-bottom:4px;color:var(--ink)}
+.nbadge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:#d92d20;color:#fff;font-size:11px;font-weight:700;line-height:1;margin-left:auto}
+.nbadge[hidden]{display:none}
+.top .bell{position:relative;display:grid;place-items:center;width:38px;height:38px;flex:none;border:1px solid var(--line-strong);border-radius:var(--r);background:#fff;color:var(--ink)}
+.top .bell:hover{background:var(--soft)}
+.top .bell .nbadge{position:absolute;top:-7px;right:-7px;border:2px solid #fff;box-sizing:content-box;min-width:10px;height:18px;padding:0 4px}
+.btn .nbadge{margin-left:6px}
+.msg-alert{position:fixed;right:20px;top:calc(var(--top) + 14px);z-index:120;display:flex;gap:12px;align-items:flex-start;width:min(360px,calc(100vw - 40px));padding:14px 16px;background:#11150f;color:#fff;border-radius:12px;border-left:4px solid var(--lime);box-shadow:0 12px 32px rgba(17,21,15,.28);text-decoration:none}
+.msg-alert .ico{stroke:var(--lime);flex:none}
+.msg-alert b{display:block;font-size:14px}
+.msg-alert small{display:block;margin-top:2px;font-size:12px;opacity:.8;overflow-wrap:anywhere}
 .chat-input-bar{display:flex;gap:10px;align-items:flex-end}
 .chat-input-bar textarea{flex:1;min-height:54px;resize:vertical}
 

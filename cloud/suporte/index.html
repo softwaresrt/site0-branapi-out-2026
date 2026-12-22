@@ -7,16 +7,18 @@
 <meta name="theme-color" content="#ffffff">
 <title>Suporte e Chamados | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=3">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=5">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=3"></script>
+<script src="/cloud/js/cloud.js?v=5"></script>
 <script>
 (async function () {
   const { esc, $, $$, rest, toast, fmtDateTime } = Cloud;
   const shell = await Cloud.mountShell({ active: 'support' });
   const me = shell.session.user, main = shell.main;
+  // A equipe atende pela Administração. Aqui, tudo é enviado como cliente.
+  if (shell.admin) { location.replace('/cloud/admin/#chamados'); return; }
 
   let activeTicket = null;
   let pollTimer = null;
@@ -39,7 +41,7 @@
 
   async function loadTickets() {
     try {
-      const tickets = await rest('cloud_tickets?select=*,cloud_servers(name)&order=created_at.desc') || [];
+      const tickets = await rest('cloud_tickets?select=*,cloud_servers(name)&user_id=eq.' + me.id + '&order=created_at.desc') || [];
       activeTicket = tickets.find((t) => t.status === 'open' || t.status === 'in_progress') || null;
       const history = tickets.filter((t) => t.status === 'resolved' || t.status === 'closed');
       render(history);
@@ -169,43 +171,23 @@
   }
 
   let lastMessagesJson = '';
-  const origTitle = document.title;
-  window.addEventListener('focus', () => { document.title = origTitle; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadMessages(true); });
 
   async function loadMessages(manual) {
     if (!activeTicket) return;
     try {
       const msgs = await rest('cloud_ticket_messages?ticket_id=eq.' + activeTicket.id + '&order=created_at.asc') || [];
       const json = JSON.stringify(msgs);
+      Cloud.Notify.seen(activeTicket.id, msgs);
       if (json === lastMessagesJson && !manual) return;
 
-      const isFirstLoad = !lastMessagesJson;
-      const prevJson = lastMessagesJson;
       lastMessagesJson = json;
-
-      if (!isFirstLoad && msgs.length) {
-        const lastMsg = msgs[msgs.length - 1];
-        if (lastMsg.sender_role === 'admin') {
-          toast('Nova resposta da equipe Branapi!');
-          if (document.hidden) document.title = '🔔 Nova resposta | Branapi Cloud';
-        }
-      }
 
       const box = $('#chatBox');
       if (!box) return;
-      box.innerHTML = msgs.length ? msgs.map((m) => {
-        const isMe = m.sender_role === 'client';
-        return (
-          '<div class="chat-msg ' + (isMe ? 'client' : 'admin') + '">' +
-            '<div>' + esc(m.message).replace(/\n/g, '<br>') + '</div>' +
-            '<div class="chat-meta">' +
-              '<span>' + (isMe ? 'Você' : 'Equipe Branapi') + '</span> · ' +
-              '<span>' + fmtDateTime(m.created_at) + '</span>' +
-            '</div>' +
-          '</div>'
-        );
-      }).join('') : '<p class="muted" style="text-align:center;padding:20px">Nenhuma mensagem registrada.</p>';
-
+      box.innerHTML = msgs.length
+        ? Cloud.chatHtml(msgs, { viewer: 'client', ownerId: activeTicket.user_id, meId: me.id })
+        : '<p class="muted" style="text-align:center;padding:20px">Nenhuma mensagem registrada.</p>';
       box.scrollTop = box.scrollHeight;
     } catch (_) {}
   }
