@@ -25,7 +25,8 @@
     power_reboot: 'Você reiniciou o servidor',
     server_assigned: 'Servidor liberado na sua conta',
     server_renewed: 'Plano renovado',
-    server_updated: 'Dados do plano atualizados',
+    plan_upgraded: 'Upgrade do servidor',
+    plan_downgraded: 'Downgrade do servidor',
     password_reset: 'Senha alterada pela Branapi',
     upgrade_requested: 'Solicitação de upgrade enviada'
   };
@@ -465,8 +466,8 @@
 
   async function events() {
     try {
-      const ev = await rest('cloud_events?select=action,actor,detail,created_at&server_id=eq.' + id + '&order=created_at.desc&limit=15');
-      $('#ev').innerHTML = ev.length ? '<ul class="timeline">' + ev.map((e) => '<li><span>' + esc(EVENTS[e.action] || 'Atualização no servidor') + (e.detail && e.action === 'upgrade_requested' ? ' · ' + esc(e.detail) : '') + '</span><span class="muted num">' + fmtDateTime(e.created_at) + '</span></li>').join('') + '</ul>' : '<p class="muted">Nenhuma atividade registrada ainda.</p>';
+      const ev = await rest('cloud_events?select=action,actor,detail,created_at&server_id=eq.' + id + '&action=in.(' + Object.keys(EVENTS).join(',') + ')&order=created_at.desc&limit=15');
+      $('#ev').innerHTML = ev.length ? '<ul class="timeline">' + ev.map((e) => '<li><span>' + esc(EVENTS[e.action] || 'Atualização no servidor') + (e.detail && /^(upgrade_requested|plan_upgraded|plan_downgraded)$/.test(e.action) ? ' · ' + esc(e.detail) : '') + '</span><span class="muted num">' + fmtDateTime(e.created_at) + '</span></li>').join('') + '</ul>' : '<p class="muted">Nenhuma atividade registrada ainda.</p>';
     } catch (e) { $('#ev').innerHTML = '<p class="muted">Não foi possível carregar a atividade.</p>'; }
   }
 

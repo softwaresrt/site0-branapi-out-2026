@@ -188,6 +188,20 @@ async function saveBackendRow(
   return { token, warning: null as string | null };
 }
 
+// Compara a capacidade antes e depois: só upgrade ou downgrade aparece para o cliente.
+function planChange(before: any, after: any): { action: string; detail: string } | null {
+  if (!before || !after) return null;
+  const cap = (s: any) => [s.vcpu, s.ram_gb, s.disk_gb, Number(s.traffic_gb) > 0 ? s.traffic_gb : Infinity].map(Number);
+  const a = cap(before), z = cap(after);
+  const i = a.findIndex((v, k) => v !== z[k]);
+  if (i < 0) return null;
+  const traffic = Number(after.traffic_gb) > 0 ? `${after.traffic_gb} GB de tráfego` : "tráfego ilimitado";
+  return {
+    action: z[i] > a[i] ? "plan_upgraded" : "plan_downgraded",
+    detail: `${after.plan_name} (${after.vcpu} vCPU · ${after.ram_gb} GB RAM · ${after.disk_gb} GB SSD · ${traffic})`,
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
   if (req.method !== "POST") return fail(req, 405, "Método não permitido.");
@@ -308,6 +322,8 @@ Deno.serve(async (req) => {
       case "update_server": {
         if (!UUID_RE.test(b.id)) return fail(req, 400, "Servidor inválido.");
         const fields = serverFields(b, true);
+        const CAP = "plan_name,vcpu,ram_gb,disk_gb,traffic_gb";
+        const { data: before } = await db.from("cloud_servers").select(CAP).eq("id", b.id).maybeSingle();
         let warning: string | null = null;
         if (Object.keys(fields).length) {
           const saved = await saveServerRow(db, b.id, "", fields);
@@ -320,7 +336,9 @@ Deno.serve(async (req) => {
           usage_multiplier: b.usage_multiplier,
           ensureToken: true,
         });
-        await log(b.id, null, "server_updated");
+        const { data: after } = await db.from("cloud_servers").select(CAP).eq("id", b.id).maybeSingle();
+        const change = planChange(before, after);
+        if (change) await log(b.id, null, change.action, change.detail);
         return json(req, {
           ok: true,
           agent_token: bk.token,
