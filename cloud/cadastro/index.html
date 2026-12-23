@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#ffffff">
 <title>Criar conta | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=5">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=6">
 </head>
 <body>
 <div class="auth">
@@ -41,13 +41,15 @@
 </ul></aside>
 </div>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=5"></script>
+<script src="/cloud/js/cloud.js?v=6"></script>
 <script>
 (function(){
   const {$, esc} = Cloud;
   const say = (kind, t) => $('#msg').innerHTML = '<div class="alert alert-'+kind+'" role="alert">'+esc(t)+'</div>';
   $('#tg').addEventListener('click', () => { const i=$('#pw'); const h=i.type==='password'; i.type=h?'text':'password'; $('#tg').textContent=h?'Ocultar':'Mostrar'; });
-  Cloud.session().then(s => { if (s) location.replace('/cloud/'); });
+  const next = Cloud.safeNext(new URLSearchParams(location.search).get('next'));
+  if (next !== '/cloud/') document.querySelector('.auth-alt a').href = '/cloud/login/?next=' + encodeURIComponent(next);
+  Cloud.session().then(s => { if (s) location.replace(next); });
   $('#f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const name=$('#name').value.trim(), email=$('#email').value.trim(), pw=$('#pw').value;
@@ -57,7 +59,7 @@
     const b=$('#go'); b.disabled=true; b.textContent='Criando conta...';
     try {
       const r = await Cloud.Auth.signUp(email, pw, { full_name:name, phone:$('#phone').value.trim(), company:$('#company').value.trim() });
-      location.replace(r.needsConfirmation ? '/cloud/login/?confirmar=1' : '/cloud/');
+      location.replace(r.needsConfirmation ? '/cloud/login/?confirmar=1&next=' + encodeURIComponent(next) : next);
     } catch (err) { say('bad', err.message); b.disabled=false; b.textContent='Criar conta'; }
   });
 })();

@@ -7,11 +7,13 @@
 <meta name="theme-color" content="#ffffff">
 <title>Administração | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=5">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=6">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=5"></script>
+<script src="/cloud/js/cloud.js?v=6"></script>
+<script src="/cloud/js/pay.js?v=6"></script>
+<script src="/cloud/js/admin-vendas.js?v=1"></script>
 <script>
 (async function () {
   const { esc, $, $$, invoke, rest, nf, fmtDate, fmtDateTime, daysLeft, situation, badge, copy, toast, supabaseUrl } = Cloud;
@@ -50,6 +52,9 @@
     '<div class="tabs" role="tablist">' +
       '<button role="tab" data-tab="servers" aria-selected="true">Servidores</button>' +
       '<button role="tab" data-tab="customers" aria-selected="false">Clientes</button>' +
+      '<button role="tab" data-tab="orders" aria-selected="false">Pedidos <span class="nbadge" id="cnt-orders" hidden></span></button>' +
+      '<button role="tab" data-tab="coupons" aria-selected="false">Cupons</button>' +
+      '<button role="tab" data-tab="partners" aria-selected="false">Parceiros <span class="nbadge" id="cnt-partners" hidden></span></button>' +
       '<button role="tab" data-tab="tickets" aria-selected="false">Chamados <span class="badge b-warn num" id="openTicketsBadge" style="display:none;margin-left:6px;font-size:11px">0</span></button>' +
     '</div>' +
     '<div class="toolbar"><input class="input" id="q" type="search" placeholder="Buscar por cliente, e-mail, servidor ou assunto" aria-label="Buscar"></div><div id="list"><div class="skeleton" style="height:220px"></div></div>' +
@@ -135,7 +140,8 @@
     try {
       const [r, tickets] = await Promise.all([
         invoke('cloud-admin', { action: 'overview' }),
-        rest('cloud_tickets?select=*,cloud_servers(name)&order=created_at.desc')
+        rest('cloud_tickets?select=*,cloud_servers(name)&order=created_at.desc'),
+        Sales.load()
       ]);
       D = { customers: r.customers || [], servers: r.servers || [], tickets: tickets || [] };
     } catch (e) {
@@ -163,6 +169,7 @@
 
   function draw() {
     const t = term.toLowerCase();
+    if (Sales.tabs.includes(tab)) return Sales.draw(tab, term, $('#list'));
     if (tab === 'servers') {
       const rows = D.servers.filter((s) => !t || (s.name + ' ' + label(byId(s.user_id)) + ' ' + s.plan_name + ' ' + (s.domain_name || '') + ' ' + (s.public_address || '')).toLowerCase().includes(t));
       $('#list').innerHTML = rows.length ? '<div class="panel"><div class="tw"><table class="t"><thead><tr><th>Servidor</th><th>Cliente</th><th>Configuração</th><th>Vencimento</th><th>Situação</th><th></th></tr></thead><tbody>' + rows.map((s) => {
@@ -215,7 +222,8 @@
 
   const setTab = (name) => { tab = name; $$('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === name))); draw(); };
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
-  const fromHash = () => { if (location.hash === '#chamados') { setTab('tickets'); history.replaceState(null, '', location.pathname); } };
+  const HASH = { '#chamados': 'tickets', '#pedidos': 'orders', '#cupons': 'coupons', '#parceiros': 'partners' };
+  const fromHash = () => { if (HASH[location.hash]) { setTab(HASH[location.hash]); history.replaceState(null, '', location.pathname); } };
   window.addEventListener('hashchange', fromHash);
   document.addEventListener('cloud:unread', () => { if (tab === 'tickets' && D.customers.length) draw(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && activeTicket) loadTicketMessages(true); });
@@ -632,6 +640,16 @@
     btn.disabled = false;
   });
 
+  Sales.init({
+    redraw: draw,
+    openServer(o) {
+      const s = o.server_id && D.servers.find((x) => x.id === o.server_id);
+      openServer(s || null, o.user_id);
+      $('#sPlanPreset').value = o.plan_key; applyPreset(o.plan_key);
+      if (!s) { $('#sE').value = plusDays(o.cycle === 'yearly' ? 365 : 30); $('#sN').value = o.customer_company || o.customer_name; }
+    }
+  });
+
   /* ações da lista */
   $('#list').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return;
@@ -649,7 +667,7 @@
 
   // Polling automático da lista geral a cada 10s para detectar novos chamados/status do agente
   setInterval(() => {
-    if (!dT.open && !dS.open && !dC.open && !dP.open) {
+    if (!dT.open && !dS.open && !dC.open && !dP.open && !Sales.busy()) {
       load(true);
     }
   }, 10000);

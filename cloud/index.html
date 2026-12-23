@@ -7,11 +7,12 @@
 <meta name="theme-color" content="#ffffff">
 <title>Servidores | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=5">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=6">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=5"></script>
+<script src="/cloud/js/cloud.js?v=6"></script>
+<script src="/cloud/js/pay.js?v=6"></script>
 <script>
 (async function () {
   const { esc, $, $$, rest, nf, fmtDate, daysLeft, situation, badge, whatsapp } = Cloud;
@@ -21,8 +22,8 @@
 
   main.innerHTML =
     '<div class="page-head"><div><h1>Servidores</h1><p>' + (first ? 'Olá, ' + esc(first) + '. ' : '') + 'Estes são os servidores da sua conta.</p></div>' +
-    '<div class="actions"><button class="btn" id="reload">' + Cloud.icon('refresh') + 'Atualizar</button></div></div>' +
-    '<div id="body"><div class="skeleton" style="height:84px;margin-bottom:24px"></div><div class="skeleton" style="height:220px"></div></div>';
+    '<div class="actions"><a class="btn btn-primary" href="/cloud/checkout/">Contratar servidor</a><button class="btn" id="reload">' + Cloud.icon('refresh') + 'Atualizar</button></div></div>' +
+    '<div id="orders"></div><div id="body"><div class="skeleton" style="height:84px;margin-bottom:24px"></div><div class="skeleton" style="height:220px"></div></div>';
 
   async function load() {
     const body = $('#body');
@@ -33,7 +34,7 @@
     if (!list.length) {
       body.innerHTML = '<div class="panel"><div class="empty"><h3>Nenhum servidor na sua conta</h3>' +
         '<p>Quando a Branapi liberar um servidor para o seu e-mail ele aparece aqui. Se você já contratou, abra um chamado para vincular.</p>' +
-        '<a class="btn btn-primary" href="/cloud/suporte/">Abrir chamado de suporte</a></div></div>';
+        '<a class="btn" href="/cloud/suporte/">Abrir chamado de suporte</a></div></div>';
       return;
     }
 
@@ -70,7 +71,14 @@
       const tr = e.target.closest('tr.row'); if (tr && !e.target.closest('a')) location.href = '/cloud/servidor/?id=' + tr.dataset.id;
     });
   }
-  $('#reload').addEventListener('click', load);
+  async function orders() {
+    let o;
+    try { o = await rest('cloud_orders?select=id,number,plan_name,total_cents,status,expires_at&user_id=eq.' + me.id + '&status=in.(pending,reported)&order=created_at.desc&limit=5'); } catch (e) { return; }
+    o = o.filter((x) => x.status === 'reported' || new Date(x.expires_at) > new Date());
+    $('#orders').innerHTML = o.map((x) => '<div class="alert alert-' + (x.status === 'reported' ? 'info' : 'warn') + '">Pedido ' + x.number + ' · ' + esc(x.plan_name) + ' · ' + Pay.money(x.total_cents) + ': ' + (x.status === 'reported' ? 'pagamento em conferência.' : 'aguardando pagamento.') + ' <a class="link" href="/cloud/checkout/?pedido=' + esc(x.id) + '">' + (x.status === 'reported' ? 'Ver pedido' : 'Pagar agora') + '</a></div>').join('');
+  }
+  orders();
+  $('#reload').addEventListener('click', () => { load(); orders(); });
   load();
 })();
 </script>

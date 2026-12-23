@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#ffffff">
 <title>Entrar | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=5">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=6">
 </head>
 <body>
 <div class="auth">
@@ -59,11 +59,12 @@
 </ul></aside>
 </div>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=5"></script>
+<script src="/cloud/js/cloud.js?v=6"></script>
 <script>
 (function(){
   const {$, esc} = Cloud;
   const q = new URLSearchParams(location.search);
+  if (q.get('next')) document.querySelector('a[href="/cloud/cadastro/"]').href = '/cloud/cadastro/?next=' + encodeURIComponent(Cloud.safeNext(q.get('next')));
   const show = (id) => ['viewLogin','viewForgot','viewReset'].forEach(v => $('#'+v).hidden = v !== id);
   const say = (el, kind, t) => el.innerHTML = '<div class="alert alert-'+kind+'" role="alert">'+esc(t)+'</div>';
   document.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {

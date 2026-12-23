@@ -7,11 +7,11 @@
 <meta name="theme-color" content="#ffffff">
 <title>Servidor | Branapi Cloud</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/cloud/css/cloud.css?v=5">
+<link rel="stylesheet" href="/cloud/css/cloud.css?v=6">
 </head>
 <body>
 <script src="/config.js"></script>
-<script src="/cloud/js/cloud.js?v=5"></script>
+<script src="/cloud/js/cloud.js?v=6"></script>
 <script>
 (async function () {
   const { esc, $, $$, rest, invoke, nf, fmtDate, fmtDateTime, fmtUptime, daysLeft, situation, badge, whatsapp, copy, toast } = Cloud;
@@ -144,7 +144,8 @@
       '<footer>' +
         '<button class="btn" type="button" id="upCancel">Cancelar</button>' +
         '<a class="btn" id="upWpp" target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a>' +
-        '<button class="btn btn-primary" id="upSubmit" type="submit">Solicitar Upgrade</button>' +
+        '<button class="btn" id="upSubmit" type="submit">Solicitar Upgrade</button>' +
+        '<a class="btn btn-primary" id="upPay">Pagar agora</a>' +
       '</footer>' +
     '</form></dialog>';
 
@@ -340,6 +341,9 @@
     }
     const msg = 'Olá, Branapi! Gostaria de fazer UPGRADE no servidor "' + server.name + '" (plano atual: ' + server.plan_name + ') para: ' + targetTxt + '.';
     $('#upWpp').href = whatsapp(msg);
+    const payable = upCycle !== 'custom' && selectedPlanKey !== 'dedicated';
+    $('#upPay').hidden = !payable;
+    $('#upPay').href = '/cloud/checkout/?servidor=' + encodeURIComponent(id) + '&plano=' + selectedPlanKey + (upCycle === 'yearly' ? '&ciclo=anual' : '');
   }
 
   function renderUpgradePlans() {

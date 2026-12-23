@@ -20,6 +20,11 @@
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     chat: '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>',
     bell: '<path d="M18 9a6 6 0 10-12 0c0 6-2 7-2 7h16s-2-1-2-7M10 20a2 2 0 004 0"/>',
+    cart: '<path d="M3 4h2l2.4 11h10.4L20 7H6"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>',
+    gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7S10 3 7.5 4 8 7 12 7zM12 7s2-4 4.5-3S16 7 12 7z"/>',
+    wallet: '<path d="M4 7h15a1 1 0 011 1v11H5a2 2 0 01-2-2V6a2 2 0 012-2h12v3M16 13h.01"/>',
+    home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+    people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.3-5 6.5-5s5.7 1.5 6.5 5M16 5a3.5 3.5 0 010 6.5M18 15.5c2 .6 3 2 3.5 4.5"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 010 18M12 3a15 15 0 000 18"/>',
   };
   const icon = (n) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[n] + '</svg>';
@@ -335,6 +340,8 @@
       '<div class="shell"><nav class="side" aria-label="Principal">' +
         '<a href="/cloud/"' + (opts.active === 'servers' ? ' aria-current="page"' : '') + '>' + icon('server') + 'Servidores</a>' +
         '<a href="/cloud/conta/"' + (opts.active === 'account' ? ' aria-current="page"' : '') + '>' + icon('user') + 'Minha conta</a>' +
+        '<a href="/cloud/checkout/"' + (opts.active === 'checkout' ? ' aria-current="page"' : '') + '>' + icon('cart') + 'Contratar servidor</a>' +
+        (admin ? '' : '<a href="/cloud/parceiro/">' + icon('gift') + 'Programa de parceiros</a>') +
         '<a href="' + supportHref + '"' + (opts.active === 'support' ? ' aria-current="page"' : '') + '>' + icon('chat') + 'Suporte / Chamados' + dot + '</a>' +
         (admin ? '<div class="grp">Equipe</div><a href="/cloud/admin/"' + (opts.active === 'admin' ? ' aria-current="page"' : '') + '>' + icon('shield') + 'Administração Cloud</a><a href="/admin/">' + icon('menu') + 'Painel Blog</a>' : '') +
       '</nav><main class="page" id="main"></main></div><div class="scrim" id="scrim"></div>');
